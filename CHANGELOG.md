@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.0-dev] - en desarrollo
+
+- Efectos automáticos de posición Pan/Tilt: círculo, elipse, figura de ocho y barrido.
+- Parámetros de radio Pan/Tilt (0–8192 DMX de 16 bits) y duración de ciclo (2–30 segundos).
+- Panel de inicio y parada de efectos; una sola trayectoria automática por fixture verificado.
+- El joystick manual interrumpe el efecto; Blackout y Disable Output cancelan la automatización.
+- Shutter, dimmer, canales ópticos, reset y lámpara permanecen fuera del motor de efectos.
+- Pruebas simuladas y compilación del frontend en GitHub Actions.
+- Pendiente: validación física del recorrido con área despejada antes de publicar v0.4.0.
+
+## [0.3.0] - 2026-12-07
+
+- Motion Engine PRO: interpolación de Pan/Tilt de 16 bits a 40 Hz.
+- Modos DIRECT, SMOOTH y CINEMATIC y control de velocidad/aceleración/suavidad.
+- Joystick optimizado para evitar esperas de debounce de 80 ms.
+- Mejor fluidez física confirmada por el usuario.
+
 ## [0.2.0] - 2026-12-06
 
 Primera versión estable de AI Lighting Director.
