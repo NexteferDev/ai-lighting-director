@@ -14,6 +14,7 @@ from .api_models import (
     ChannelUpdateRequest,
     IntensityUpdateRequest,
     PositionUpdateRequest,
+    MotionSettingsRequest,
     PreviewRequest,
 )
 from .sacn_service import OutputServiceError, SacnOutput, SacnSettings
@@ -51,7 +52,7 @@ async def lifespan(_: FastAPI):
         await asyncio.to_thread(output.close)
 
 
-app = FastAPI(title="AI Lighting Director API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="AI Lighting Director API", version="0.3.0-dev", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -174,3 +175,13 @@ def update_intensity(
 @app.get("/api/universes/{universe}/dmx")
 def universe_buffer(universe: int) -> dict[str, Any]:
     return invoke(output.universe_buffer, universe)
+
+
+@app.get("/api/fixtures/{fixture_id}/motion")
+def motion_status(fixture_id: str) -> dict[str, Any]:
+    return invoke(output.motion_status, fixture_id)
+
+
+@app.patch("/api/fixtures/{fixture_id}/motion")
+def motion_configuration(fixture_id: str, request: MotionSettingsRequest) -> dict[str, Any]:
+    return invoke(output.configure_motion, fixture_id, **request.model_dump(exclude_none=True))
