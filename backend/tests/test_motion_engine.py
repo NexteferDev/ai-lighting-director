@@ -3,7 +3,43 @@ import unittest
 
 from app.motion_engine import MotionPlanner, encode16
 from app.sacn_service import SacnOutput, SacnSettings
-from tests.test_sacn_service import FakeSender, hunter_fixture
+from app.motion_engine import MotionPlanner, encode16
+
+
+def hunter_fixture():
+    return {
+        "id": "hunter-01", "name": "Hunter 300", "profile": "Hunter 300",
+        "mode_channels": 16, "universe": 1, "start_address": 130,
+        "channel_map_status": "verified", "patch_status": "verified",
+    }
+
+
+class FakeSender:
+    def __init__(self):
+        self.activated = []
+        self.outputs = {}
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def activate_output(self, universe):
+        self.activated.append(universe)
+        self.outputs[universe] = FakeUniverse()
+
+    def deactivate_output(self, universe):
+        self.outputs.pop(universe, None)
+
+    def __getitem__(self, universe):
+        return self.outputs[universe]
+
+
+class FakeUniverse:
+    def __init__(self):
+        self.multicast = False
+        self.dmx_data = tuple([0] * 512)
 
 
 class MotionPlannerTests(unittest.TestCase):
