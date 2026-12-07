@@ -3,7 +3,6 @@ import unittest
 
 from app.motion_engine import MotionPlanner, encode16
 from app.sacn_service import SacnOutput, SacnSettings
-from app.motion_engine import MotionPlanner, encode16
 
 
 def hunter_fixture():
