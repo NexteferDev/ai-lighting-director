@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/motion-engine
+      - feature/effects-engine
   pull_request:
     branches:
       - develop
