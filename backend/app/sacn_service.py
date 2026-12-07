@@ -7,6 +7,8 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from .motion_engine import MotionPlanner, encode16
+
 logger = logging.getLogger(__name__)
 
 DMX_CHANNELS = 512
@@ -149,6 +151,12 @@ class SacnOutput:
         self._errors: deque[dict[str, str]] = deque(maxlen=50)
         self._last_error: str | None = None
         self._created_at = datetime.now(timezone.utc)
+        self._motions: dict[str, MotionPlanner] = {
+            fixture["id"]: MotionPlanner(self.settings.pan_initial, self.settings.tilt_initial)
+            for fixture in fixtures if self._is_controllable(fixture)
+        }
+        self._motion_stop = threading.Event()
+        self._motion_thread: threading.Thread | None = None
         for fixture in fixtures:
             self._buffers.setdefault(fixture["universe"], [0] * DMX_CHANNELS)
 
@@ -178,6 +186,11 @@ class SacnOutput:
                 sender.start()
                 self._sender = sender
                 self._started = True
+                self._motion_stop.clear()
+                self._motion_thread = threading.Thread(
+                    target=self._motion_loop, name="motion-planner", daemon=True
+                )
+                self._motion_thread.start()
                 logger.info(
                     "sACN sender started (bind=%s, fps=%s); physical output remains disabled",
                     self.settings.bind_address,
@@ -186,6 +199,60 @@ class SacnOutput:
             except Exception as exc:
                 self._record_error("start", exc)
                 raise
+
+    def _motion_loop(self) -> None:
+        """Advance *commanded* positions periodically; no physical feedback is available."""
+        period = 1.0 / self.settings.fps
+        previous = time.monotonic()
+        deadline = previous + period
+        while not self._motion_stop.is_set():
+            if self._motion_stop.wait(max(0.0, deadline - time.monotonic())):
+                break
+            now = time.monotonic()
+            elapsed = min(0.1, max(0.0, now - previous))
+            previous = now
+            deadline += period
+            if deadline <= now:
+                deadline = now + period
+            with self._lock:
+                if not self._enabled or self._disabling:
+                    continue
+                changed: set[int] = set()
+                for fixture_id, planner in self._motions.items():
+                    if planner.advance(elapsed, now):
+                        fixture = self.fixtures[fixture_id]
+                        buffer = self._buffers[fixture["universe"]]
+                        offset = fixture["start_address"] - 1
+                        buffer[offset + 9:offset + 13] = [
+                            *encode16(planner.snapshot()["commanded_pan"]),
+                            *encode16(planner.snapshot()["commanded_tilt"]),
+                        ]
+                        changed.add(fixture["universe"])
+                for universe in changed:
+                    try:
+                        self._publish_locked(universe)
+                    except OutputServiceError:
+                        # Keep the sender's error visible; avoid killing the motion worker.
+                        pass
+
+    def motion_status(self, fixture_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._fixture(fixture_id)
+            return dict(self._motions[fixture_id].snapshot(),
+                        fixture_id=fixture_id, output_enabled=self._enabled)
+
+    def configure_motion(self, fixture_id: str, *,
+                         mode: str | None = None, speed: int | None = None,
+                         acceleration: int | None = None,
+                         smoothness: int | None = None) -> dict[str, Any]:
+        with self._lock:
+            self._fixture(fixture_id)
+            if self._disabling:
+                raise OutputServiceError("Output is being disabled")
+            planner = self._motions[fixture_id]
+            planner.configure(mode=mode, speed=speed,
+                              acceleration=acceleration, smoothness=smoothness)
+            return self.motion_status(fixture_id)
 
     def _require_started(self) -> Any:
         if not self._started or self._sender is None:
@@ -259,6 +326,9 @@ class SacnOutput:
                 buffer[start + 10] = self.settings.pan_initial & 255
                 buffer[start + 11] = self.settings.tilt_initial >> 8
                 buffer[start + 12] = self.settings.tilt_initial & 255
+                self._motions[fixture["id"]].reset(
+                    self.settings.pan_initial, self.settings.tilt_initial
+                )
                 buffer[start + 14] = 0
                 buffer[start + 15] = 0
 
@@ -309,6 +379,8 @@ class SacnOutput:
                 raise OutputServiceError("Output is already being disabled")
             sender = self._require_started()
             self._disabling = True
+            for planner in self._motions.values():
+                planner.cancel()
             for fixture in self.controllable_fixtures():
                 start = fixture["start_address"] - 1
                 buffer = self._buffers[fixture["universe"]]
@@ -353,6 +425,9 @@ class SacnOutput:
         try:
             self.disable()
         finally:
+            self._motion_stop.set()
+            if self._motion_thread is not None:
+                self._motion_thread.join(timeout=2.0)
             with self._lock:
                 sender = self._sender
                 self._enabled = False
@@ -385,24 +460,34 @@ class SacnOutput:
                 raise OutputServiceError("Output is being disabled; channel changes are temporarily blocked")
             buffer = self._buffers[fixture["universe"]]
             offset = fixture["start_address"] - 1
+            motion_channels = set(channels).intersection({10, 11, 12, 13})
+            # Reject incomplete 16-bit axes rather than tearing coarse/fine bytes.
+            if (10 in motion_channels) != (11 in motion_channels):
+                raise ValueError("Pan coarse and fine must be submitted together")
+            if (12 in motion_channels) != (13 in motion_channels):
+                raise ValueError("Tilt coarse and fine must be submitted together")
+            pan = channels[10] * 256 + channels[11] if 10 in channels else None
+            tilt = channels[12] * 256 + channels[13] if 12 in channels else None
+            if pan is not None or tilt is not None:
+                self._motions[fixture_id].target(pan, tilt)
+            # Direct updates are retained while output is disabled for compatibility.
+            # When enabled, the periodic planner exclusively owns four position slots.
             for channel, value in channels.items():
-                buffer[offset + channel - 1] = value
-            self._publish_locked(fixture["universe"])
+                if not self._enabled or channel not in motion_channels:
+                    buffer[offset + channel - 1] = value
+            if not self._enabled or len(channels) != len(motion_channels):
+                self._publish_locked(fixture["universe"])
             return self.fixture_values(fixture_id)
 
     def update_position(
         self, fixture_id: str, pan: int | None, tilt: int | None
     ) -> dict[str, Any]:
         updates: dict[int, int] = {}
-        for value, coarse, fine, name in (
-            (pan, 10, 11, "Pan"),
-            (tilt, 12, 13, "Tilt"),
-        ):
+        for value, coarse, fine in ((pan, 10, 11), (tilt, 12, 13)):
             if value is not None:
-                if not 0 <= value <= 65535:
-                    raise ValueError(f"{name} must be between 0 and 65535")
-                updates[coarse] = value >> 8
-                updates[fine] = value & 255
+                upper, lower = encode16(value)
+                updates[coarse] = upper
+                updates[fine] = lower
         if not updates:
             raise ValueError("At least one of Pan or Tilt is required")
         return self.update_channels(fixture_id, updates)
@@ -425,6 +510,8 @@ class SacnOutput:
 
     def blackout(self) -> dict[str, Any]:
         with self._lock:
+            for planner in self._motions.values():
+                planner.cancel()
             for fixture in self.controllable_fixtures():
                 start = fixture["start_address"] - 1
                 buffer = self._buffers[fixture["universe"]]
@@ -469,6 +556,7 @@ class SacnOutput:
                 "bind_address": self.settings.bind_address,
                 "default_universe": self.settings.universe,
                 "fps": self.settings.fps,
+                "motion_worker_running": bool(self._motion_thread and self._motion_thread.is_alive()),
                 "multicast": self.settings.multicast,
                 "frames_submitted": self._frames_submitted,
                 "packets_sent": None,
