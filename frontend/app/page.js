@@ -239,6 +239,12 @@ export default function Home() {
   };
 
   const postOutputAction = async (action) => {
+    // Discard UI updates not yet submitted before a safety action.
+    pendingRef.current.clear();
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     setBusy(true);
     try {
       setStatus(await request(`/api/output/${action}`, { method: "POST" }));
