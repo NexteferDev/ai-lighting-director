@@ -1,0 +1,384 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
+const channelLabels = [
+  [1, "Color wheel"],
+  [4, "Gobo wheel"],
+  [5, "Prisms"],
+  [6, "Linear prism rotation"],
+  [7, "Circular prism rotation"],
+  [8, "Frost"],
+  [9, "Focus"],
+  [14, "Pan/tilt speed"],
+];
+
+async function request(path, options) {
+  const response = await fetch(`${API}${path}`, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...(options?.headers || {}) },
+  });
+  const body = await response.json();
+  if (!response.ok) {
+    throw new Error(body.detail || `Backend error (${response.status})`);
+  }
+  return body;
+}
+
+function Slider({ label, value, max = 255, onChange, suffix = "" }) {
+  return (
+    <label className="control">
+      <span className="control-heading">
+        <span>{label}</span>
+        <span className="mono">{value ?? 0}{suffix}</span>
+      </span>
+      <input
+        type="range"
+        min="0"
+        max={max}
+        value={value ?? 0}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+      <span className="range-scale"><span>0</span><span>{max}</span></span>
+    </label>
+  );
+}
+
+function Joystick({ pan, tilt, onChange }) {
+  const padRef = useRef(null);
+  const move = (event) => {
+    const bounds = padRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const x = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height));
+    onChange(Math.round(x * 65535), Math.round((1 - y) * 65535));
+  };
+  const handlePointerDown = (event) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    move(event);
+  };
+  const x = `${(pan / 65535) * 100}%`;
+  const y = `${100 - (tilt / 65535) * 100}%`;
+  return (
+    <div
+      className="joystick"
+      ref={padRef}
+      role="application"
+      aria-label="Pan and Tilt joystick"
+      onPointerDown={handlePointerDown}
+      onPointerMove={(event) => event.buttons === 1 && move(event)}
+    >
+      <span className="joystick-cross horizontal" />
+      <span className="joystick-cross vertical" />
+      <span className="joystick-dot" style={{ left: x, top: y }} />
+      <span className="joystick-axis axis-x">PAN</span>
+      <span className="joystick-axis axis-y">TILT</span>
+    </div>
+  );
+}
+
+export default function Home() {
+  const [fixtures, setFixtures] = useState([]);
+  const [fixtureId, setFixtureId] = useState("hunter-01");
+  const [universe, setUniverse] = useState(1);
+  const [values, setValues] = useState(null);
+  const [dmx, setDmx] = useState(Array(512).fill(0));
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState("");
+  const [previewDescription, setPreviewDescription] = useState(
+    "Espectáculo electrónico azul y violeta, movimientos rápidos y cambios de intensidad."
+  );
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const pendingRef = useRef(new Map());
+  const sendingRef = useRef(false);
+  const timerRef = useRef(null);
+  const selected = fixtures.find((fixture) => fixture.id === fixtureId);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [fixtureData, outputData] = await Promise.all([
+        request("/api/fixtures"),
+        request("/api/output/status"),
+      ]);
+      const supported = fixtureData.fixtures.filter((fixture) => fixture.supported_for_control);
+      setFixtures(supported);
+      setStatus(outputData);
+      setError("");
+      if (!supported.some((fixture) => fixture.id === fixtureId) && supported.length) {
+        setFixtureId(supported[0].id);
+      }
+    } catch (reason) {
+      setError(`Backend no disponible: ${reason.message}`);
+    }
+  }, [fixtureId]);
+
+  const refreshFixture = useCallback(async () => {
+    try {
+      const [fixtureData, universeData] = await Promise.all([
+        request(`/api/fixtures/${fixtureId}/values`),
+        request(`/api/universes/${universe}/dmx`),
+      ]);
+      setValues(fixtureData);
+      setDmx(universeData.channels);
+    } catch (reason) {
+      setError(`No se pudo leer el estado DMX: ${reason.message}`);
+    }
+  }, [fixtureId, universe]);
+
+  useEffect(() => {
+    refresh();
+    const timer = window.setInterval(refresh, 1500);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  useEffect(() => {
+    refreshFixture();
+    const timer = window.setInterval(refreshFixture, 700);
+    return () => window.clearInterval(timer);
+  }, [refreshFixture]);
+
+  const flushUpdates = useCallback(async () => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    const updates = Array.from(pendingRef.current.entries());
+    pendingRef.current.clear();
+    try {
+      for (const [id, channels] of updates) {
+        await request(`/api/fixtures/${id}/channels`, {
+          method: "PATCH",
+          body: JSON.stringify({ channels }),
+        });
+      }
+    } catch (reason) {
+      setError(`No se pudo actualizar DMX: ${reason.message}`);
+    } finally {
+      sendingRef.current = false;
+      if (pendingRef.current.size) {
+        timerRef.current = window.setTimeout(flushUpdates, 0);
+      }
+    }
+  }, []);
+
+  const queueChannels = useCallback((channels) => {
+    const current = pendingRef.current.get(fixtureId) || {};
+    pendingRef.current.set(fixtureId, { ...current, ...channels });
+    setValues((previous) => {
+      if (!previous) return previous;
+      const next = { ...previous, channels: { ...previous.channels, ...channels } };
+      next.pan = next.channels[10] * 256 + next.channels[11];
+      next.tilt = next.channels[12] * 256 + next.channels[13];
+      return next;
+    });
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(flushUpdates, 80);
+  }, [fixtureId, flushUpdates]);
+
+  useEffect(() => () => {
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+  }, []);
+
+  const enableOutput = async () => {
+    if (!window.confirm("Habilitar la salida sACN hacia las luminarias parcheadas?")) return;
+    setBusy(true);
+    try {
+      setStatus(await request("/api/output/enable", { method: "POST" }));
+      setError("");
+    } catch (reason) {
+      setError(`No se pudo habilitar la salida: ${reason.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const postOutputAction = async (action) => {
+    setBusy(true);
+    try {
+      setStatus(await request(`/api/output/${action}`, { method: "POST" }));
+      setError("");
+    } catch (reason) {
+      setError(`La operación ${action} falló: ${reason.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const generatePreview = async () => {
+    setBusy(true);
+    try {
+      setPreview(await request("/api/preview", {
+        method: "POST",
+        body: JSON.stringify({
+          description: previewDescription,
+          color: "blue-violet",
+          movement: "fast",
+          intensity: 30,
+        }),
+      }));
+    } catch (reason) {
+      setPreview({ message: reason.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updatePosition = (pan, tilt) => queueChannels({
+    10: pan >> 8,
+    11: pan & 255,
+    12: tilt >> 8,
+    13: tilt & 255,
+  });
+
+  const channelValue = (number) => values?.channels?.[number] ?? 0;
+  const outputEnabled = Boolean(status?.output_enabled);
+  const hardwareConfirmed = Boolean(status?.physical_hardware_confirmed);
+
+  return (
+    <main className="console">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">AL</div>
+          <div><strong>AI LIGHTING DIRECTOR</strong><small>MANUAL CONTROL · sACN E1.31</small></div>
+        </div>
+        <div className="status-group">
+          <span className={`status-pill ${status ? "online" : "offline"}`}>
+            <i /> {status ? "API ONLINE" : "API OFFLINE"}
+          </span>
+          <span className={`status-pill ${status?.sender_started ? "online" : "offline"}`}>
+            <i /> {status?.sender_started ? "SENDER READY" : "SENDER STOPPED"}
+          </span>
+          <span className={`status-pill ${outputEnabled ? "armed" : ""}`}>
+            <i /> OUTPUT {outputEnabled ? "ENABLED" : "DISABLED"}
+          </span>
+        </div>
+      </header>
+
+      <section className="page-heading">
+        <div>
+          <p className="eyebrow">CONTROL ROOM <span>/</span> MANUAL CONSOLE</p>
+          <h1>Fixture control</h1>
+          <p className="subtitle">Control en tiempo real para patches DMX verificados.</p>
+        </div>
+        <div className="output-actions">
+          <button className="button button-blackout" onClick={() => postOutputAction("blackout")} disabled={!outputEnabled || busy}>
+            BLACKOUT
+          </button>
+          {outputEnabled ? (
+            <button className="button button-muted" onClick={() => postOutputAction("disable")} disabled={busy}>
+              DISABLE OUTPUT
+            </button>
+          ) : (
+            <button className="button button-primary" onClick={enableOutput} disabled={!status?.sender_started || busy}>
+              ENABLE OUTPUT
+            </button>
+          )}
+        </div>
+      </section>
+
+      {error && <div className="alert" role="status">{error}</div>}
+
+      <section className="patch-bar panel">
+        <label>
+          <span className="field-label">FIXTURE</span>
+          <select value={fixtureId} onChange={(event) => setFixtureId(event.target.value)}>
+            {fixtures.length === 0 && <option value="">No verified fixtures</option>}
+            {fixtures.map((fixture) => (
+              <option key={fixture.id} value={fixture.id}>{fixture.name}</option>
+            ))}
+          </select>
+        </label>
+        <div className="patch-detail"><span className="field-label">UNIVERSE</span><strong>{selected?.universe ?? universe}</strong></div>
+        <div className="patch-detail"><span className="field-label">START ADDRESS</span><strong>{selected?.start_address ?? "—"}</strong></div>
+        <div className="patch-detail"><span className="field-label">MODE</span><strong>16 CH</strong></div>
+        <div className="patch-detail patch-status"><span className="field-label">PATCH</span><strong><i /> VERIFIED</strong></div>
+        <label className="universe-picker">
+          <span className="field-label">DMX MONITOR</span>
+          <select value={universe} onChange={(event) => setUniverse(Number(event.target.value))}>
+            {[...new Set(fixtures.map((fixture) => fixture.universe))].map((number) => (
+              <option key={number} value={number}>Universe {number}</option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      <section className="control-grid">
+        <article className="panel position-panel">
+          <div className="panel-heading"><div><p className="eyebrow">MOVEMENT</p><h2>Pan / Tilt</h2></div><span className="channel-tag">CH 10–13 · 16 BIT</span></div>
+          <Joystick pan={values?.pan ?? 32768} tilt={values?.tilt ?? 32768} onChange={updatePosition} />
+          <div className="position-sliders">
+            <Slider label="Pan 16-bit" value={values?.pan} max={65535} onChange={(pan) => updatePosition(pan, values?.tilt ?? 32768)} />
+            <Slider label="Tilt 16-bit" value={values?.tilt} max={65535} onChange={(tilt) => updatePosition(values?.pan ?? 32768, tilt)} />
+          </div>
+        </article>
+
+        <article className="panel intensity-panel">
+          <div className="panel-heading"><div><p className="eyebrow">INTENSITY</p><h2>Dimmer & shutter</h2></div><span className="channel-tag">CH 2–3</span></div>
+          <Slider label="Dimmer" value={channelValue(3)} onChange={(value) => queueChannels({ 3: value })} />
+          <div className="shutter-row">
+            <span className="control-title">Shutter</span>
+            <div className="segmented">
+              <button className={channelValue(2) === 0 ? "selected" : ""} onClick={() => queueChannels({ 2: 0 })}>CLOSED</button>
+              <button className={channelValue(2) !== 0 ? "selected open" : ""} onClick={() => queueChannels({ 2: 105 })}>OPEN</button>
+            </div>
+            <small>Open = DMX 105 · Closed = DMX 0</small>
+          </div>
+          <div className="safety-note"><span>!</span> Output starts shutter-closed with dimmer at zero.</div>
+        </article>
+
+        <article className="panel attributes-panel">
+          <div className="panel-heading"><div><p className="eyebrow">FIXTURE ATTRIBUTES</p><h2>Raw DMX controls</h2></div><span className="channel-tag">0—255</span></div>
+          <div className="attribute-grid">
+            {channelLabels.map(([channel, label]) => (
+              <Slider key={channel} label={`${label} · CH ${channel}`} value={channelValue(channel)} onChange={(value) => queueChannels({ [channel]: value })} />
+            ))}
+          </div>
+          <p className="helper-text">Colores, gobos y efectos muestran valores DMX sin rangos de fabricante no verificados.</p>
+        </article>
+      </section>
+
+      <section className="panel monitor-panel">
+        <div className="panel-heading monitor-heading">
+          <div><p className="eyebrow">LIVE DATA</p><h2>512-channel DMX monitor</h2></div>
+          <div className="monitor-meta"><span>UNIVERSE {universe}</span><span>512 SLOTS</span><span>{status?.fps ?? 40} FPS</span></div>
+        </div>
+        <div className="dmx-grid" aria-label={`DMX universe ${universe} values`}>
+          {dmx.map((value, index) => {
+            const active = selected && index >= selected.start_address - 1 && index < selected.start_address - 1 + selected.mode_channels;
+            return (
+              <div className={`dmx-cell ${active ? "patched" : ""} ${value ? "nonzero" : ""}`} key={index} title={`Address ${index + 1}: ${value}`}>
+                <span>{index + 1}</span><strong>{value}</strong>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="bottom-grid">
+        <article className="panel transmission-panel">
+          <div className="panel-heading"><div><p className="eyebrow">TRANSMISSION</p><h2>Engine status</h2></div></div>
+          <dl className="metrics">
+            <div><dt>Sender thread</dt><dd>{status?.sender_started ? "Running" : "Stopped"}</dd></div>
+            <div><dt>Frames submitted</dt><dd>{status?.frames_submitted ?? 0}</dd></div>
+            <div><dt>Packets sent</dt><dd>{status?.packets_sent ?? "Not exposed by sacn"}</dd></div>
+            <div><dt>Physical receipt</dt><dd className="not-confirmed">{hardwareConfirmed ? "Confirmed" : "Not confirmed"}</dd></div>
+            <div><dt>Last transmitter error</dt><dd>{status?.last_error || "None reported"}</dd></div>
+          </dl>
+          <p className="helper-text">UDP listo no significa que la interfaz o la luminaria hayan recibido la señal.</p>
+        </article>
+
+        <article className="panel preview-panel">
+          <div className="panel-heading"><div><p className="eyebrow">AI WORKSPACE</p><h2>Scene preview</h2></div><span className="preview-tag">NON-TRANSMITTING</span></div>
+          <textarea value={previewDescription} onChange={(event) => setPreviewDescription(event.target.value)} rows={3} />
+          <button className="button button-muted" onClick={generatePreview} disabled={busy}>GENERATE PREVIEW</button>
+          {preview && <pre className="preview-result">{JSON.stringify(preview, null, 2)}</pre>}
+        </article>
+      </section>
+
+      <footer className="footer-note">
+        <span>AI Lighting Director · Manual mode has priority</span>
+        <span>Blackout by software is not a physical emergency stop. Abrupt signal loss may leave the fixture at its last state.</span>
+      </footer>
+    </main>
+  );
+}

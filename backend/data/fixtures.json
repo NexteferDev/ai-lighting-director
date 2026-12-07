@@ -1,0 +1,94 @@
+{
+  "project": "AI Lighting Director",
+  "version": "0.1.0",
+  "universe": 1,
+  "physical_output_enabled": false,
+  "fixtures": [
+    {
+      "id": "centurion-01",
+      "name": "Centurion 300 #1",
+      "profile": "Centurion 300",
+      "mode_channels": 20,
+      "universe": 1,
+      "start_address": 1,
+      "channel_map_status": "pending",
+      "patch_status": "planned"
+    },
+    {
+      "id": "centurion-02",
+      "name": "Centurion 300 #2",
+      "profile": "Centurion 300",
+      "mode_channels": 20,
+      "universe": 1,
+      "start_address": 21,
+      "channel_map_status": "pending",
+      "patch_status": "planned"
+    },
+    {
+      "id": "centurion-03",
+      "name": "Centurion 300 #3",
+      "profile": "Centurion 300",
+      "mode_channels": 20,
+      "universe": 1,
+      "start_address": 41,
+      "channel_map_status": "pending",
+      "patch_status": "planned"
+    },
+    {
+      "id": "centurion-04",
+      "name": "Centurion 300 #4",
+      "profile": "Centurion 300",
+      "mode_channels": 20,
+      "universe": 1,
+      "start_address": 61,
+      "channel_map_status": "pending",
+      "patch_status": "planned"
+    },
+    {
+      "id": "hunter-01",
+      "name": "Hunter 300 #1",
+      "profile": "Hunter 300",
+      "mode_channels": 16,
+      "universe": 1,
+      "start_address": 130,
+      "channel_map_status": "verified",
+      "patch_status": "verified"
+    },
+    {
+      "id": "hunter-02",
+      "name": "Hunter 300 #2",
+      "profile": "Hunter 300",
+      "mode_channels": 16,
+      "universe": 1,
+      "start_address": 146,
+      "channel_map_status": "verified",
+      "patch_status": "planned"
+    },
+    {
+      "id": "strobe-01",
+      "name": "BackLight Aicpose #1",
+      "profile": "BackLight_Aicpose-17ch",
+      "mode_channels": 17,
+      "universe": 1,
+      "start_address": 81,
+      "channel_map_status": "pending",
+      "patch_status": "planned"
+    },
+    {
+      "id": "strobe-02",
+      "name": "BackLight Aicpose #2",
+      "profile": "BackLight_Aicpose-17ch",
+      "mode_channels": 17,
+      "universe": 1,
+      "start_address": 98,
+      "channel_map_status": "pending",
+      "patch_status": "planned"
+    }
+  ],
+  "notes": [
+    "El mapa Hunter 300 de 16 canales fue verificado por el usuario en la luminaria.",
+    "Hunter 300 #1 en dirección 130 es el único patch verificado para control físico.",
+    "Hunter 300 #2 en dirección 146 está previsto, pero debe parchearse y verificarse antes de habilitarlo.",
+    "Los demás perfiles y patches permanecen sin verificar y no se ofrecen para control físico."
+  ]
+}

@@ -1,0 +1,42 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class PreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str = Field(min_length=5, max_length=1000)
+    color: str = Field(default="blue", max_length=100)
+    movement: str = Field(default="static", max_length=100)
+    intensity: int = Field(default=30, ge=0, le=100)
+
+
+class ChannelUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    channels: dict[int, Annotated[int, Field(ge=0, le=255, strict=True)]]
+
+    @field_validator("channels")
+    @classmethod
+    def validate_channel_numbers(cls, channels: dict[int, int]) -> dict[int, int]:
+        if not channels:
+            raise ValueError("At least one channel update is required")
+        invalid = [channel for channel in channels if not 1 <= channel <= 16]
+        if invalid:
+            raise ValueError("Channel numbers must be relative channels 1 through 16")
+        return channels
+
+
+class PositionUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pan: int | None = Field(default=None, ge=0, le=65535)
+    tilt: int | None = Field(default=None, ge=0, le=65535)
+
+
+class IntensityUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dimmer: int | None = Field(default=None, ge=0, le=255)
+    shutter: Literal["open", "closed"] | None = None

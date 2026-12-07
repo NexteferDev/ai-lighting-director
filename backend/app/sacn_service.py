@@ -1,0 +1,486 @@
+import ipaddress
+import logging
+import os
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+logger = logging.getLogger(__name__)
+
+DMX_CHANNELS = 512
+HUNTER_CHANNELS = 16
+CHANNEL_NAMES = {
+    1: "Color wheel",
+    2: "Shutter",
+    3: "Dimmer",
+    4: "Gobo wheel",
+    5: "Prisms",
+    6: "Linear prism rotation",
+    7: "Circular prism rotation",
+    8: "Frost",
+    9: "Focus",
+    10: "Pan",
+    11: "Pan fine",
+    12: "Tilt",
+    13: "Tilt fine",
+    14: "Pan/tilt speed",
+    15: "Reset",
+    16: "Lamp control",
+}
+SAFE_SHUTTER_VALUES = {0, 105, 210, 255}
+
+
+class OutputServiceError(RuntimeError):
+    pass
+
+
+class SacnSettings:
+    def __init__(
+        self,
+        bind_address: str = "127.0.0.1",
+        universe: int = 1,
+        fps: int = 40,
+        multicast: bool = True,
+        pan_initial: int = 32768,
+        tilt_initial: int = 32768,
+        safe_interval: float = 0.25,
+    ):
+        try:
+            ipaddress.ip_address(bind_address)
+        except ValueError as exc:
+            raise ValueError("SACN_BIND_ADDRESS must be a valid IP address") from exc
+        if not 1 <= universe <= 63999:
+            raise ValueError("SACN_UNIVERSE must be between 1 and 63999")
+        if not 1 <= fps <= 44:
+            raise ValueError("SACN_FPS must be between 1 and 44")
+        if not 0 <= pan_initial <= 65535 or not 0 <= tilt_initial <= 65535:
+            raise ValueError("Initial Pan and Tilt must be between 0 and 65535")
+        if not 0 <= safe_interval <= 5:
+            raise ValueError("SACN_SAFE_INTERVAL must be between 0 and 5 seconds")
+        self.bind_address = bind_address
+        self.universe = universe
+        self.fps = fps
+        self.multicast = multicast
+        self.pan_initial = pan_initial
+        self.tilt_initial = tilt_initial
+        self.safe_interval = safe_interval
+
+    @classmethod
+    def from_env(cls) -> "SacnSettings":
+        def integer(name: str, default: int) -> int:
+            try:
+                return int(os.getenv(name, str(default)))
+            except ValueError as exc:
+                raise ValueError(f"{name} must be an integer") from exc
+
+        multicast_value = os.getenv("SACN_MULTICAST", "true").strip().lower()
+        if multicast_value not in {"true", "false", "1", "0", "yes", "no"}:
+            raise ValueError("SACN_MULTICAST must be true or false")
+        safe_interval_value = os.getenv("SACN_SAFE_INTERVAL", "0.25")
+        try:
+            safe_interval = float(safe_interval_value)
+        except ValueError as exc:
+            raise ValueError("SACN_SAFE_INTERVAL must be a number") from exc
+
+        return cls(
+            bind_address=os.getenv("SACN_BIND_ADDRESS", "127.0.0.1"),
+            universe=integer("SACN_UNIVERSE", 1),
+            fps=integer("SACN_FPS", 40),
+            multicast=multicast_value in {"true", "1", "yes"},
+            pan_initial=integer("SACN_PAN_INITIAL", 32768),
+            tilt_initial=integer("SACN_TILT_INITIAL", 32768),
+            safe_interval=safe_interval,
+        )
+
+
+def validate_fixture_patches(fixtures: list[dict[str, Any]]) -> None:
+    fixture_ids: set[str] = set()
+    occupied: dict[int, list[tuple[int, int, str]]] = {}
+    for fixture in fixtures:
+        fixture_id = fixture.get("id")
+        if not isinstance(fixture_id, str) or not fixture_id:
+            raise ValueError("Every fixture must have a non-empty id")
+        if fixture_id in fixture_ids:
+            raise ValueError(f"Duplicate fixture id: {fixture_id}")
+        fixture_ids.add(fixture_id)
+
+        universe = fixture.get("universe")
+        start = fixture.get("start_address")
+        channels = fixture.get("mode_channels")
+        if not isinstance(universe, int) or not 1 <= universe <= 63999:
+            raise ValueError(f"{fixture_id}: universe must be between 1 and 63999")
+        if not isinstance(start, int) or not 1 <= start <= DMX_CHANNELS:
+            raise ValueError(f"{fixture_id}: start_address must be between 1 and 512")
+        if not isinstance(channels, int) or channels < 1 or start + channels - 1 > DMX_CHANNELS:
+            raise ValueError(f"{fixture_id}: DMX patch exceeds channel 512")
+
+        first = start
+        last = start + channels - 1
+        for other_first, other_last, other_id in occupied.setdefault(universe, []):
+            if first <= other_last and other_first <= last:
+                raise ValueError(
+                    f"Fixture patch overlap in universe {universe}: {fixture_id} "
+                    f"({first}-{last}) overlaps {other_id} ({other_first}-{other_last})"
+                )
+        occupied[universe].append((first, last, fixture_id))
+
+
+class SacnOutput:
+    def __init__(
+        self,
+        fixtures: list[dict[str, Any]],
+        settings: SacnSettings | None = None,
+        sender_factory: Callable[..., Any] | None = None,
+    ):
+        validate_fixture_patches(fixtures)
+        self.settings = settings or SacnSettings.from_env()
+        self.fixtures = {fixture["id"]: dict(fixture) for fixture in fixtures}
+        self._sender_factory = sender_factory
+        self._sender: Any | None = None
+        self._lock = threading.RLock()
+        self._buffers: dict[int, list[int]] = {}
+        self._active_universes: set[int] = set()
+        self._enabled = False
+        self._disabling = False
+        self._started = False
+        self._frames_submitted = 0
+        self._errors: deque[dict[str, str]] = deque(maxlen=50)
+        self._last_error: str | None = None
+        self._created_at = datetime.now(timezone.utc)
+        for fixture in fixtures:
+            self._buffers.setdefault(fixture["universe"], [0] * DMX_CHANNELS)
+
+    def _record_error(self, operation: str, exc: Exception) -> None:
+        message = f"{operation}: {exc}"
+        self._last_error = message
+        self._errors.append(
+            {"timestamp": datetime.now(timezone.utc).isoformat(), "message": message}
+        )
+        logger.exception("sACN %s failed", operation, exc_info=exc)
+
+    def start(self) -> None:
+        with self._lock:
+            if self._started:
+                return
+            try:
+                factory = self._sender_factory
+                if factory is None:
+                    import sacn
+
+                    factory = sacn.sACNsender
+                sender = factory(
+                    bind_address=self.settings.bind_address,
+                    source_name="AI Lighting Director",
+                    fps=self.settings.fps,
+                )
+                sender.start()
+                self._sender = sender
+                self._started = True
+                logger.info(
+                    "sACN sender started (bind=%s, fps=%s); physical output remains disabled",
+                    self.settings.bind_address,
+                    self.settings.fps,
+                )
+            except Exception as exc:
+                self._record_error("start", exc)
+                raise
+
+    def _require_started(self) -> Any:
+        if not self._started or self._sender is None:
+            raise OutputServiceError(
+                "The sACN sender is not available; check SACN_BIND_ADDRESS and startup errors"
+            )
+        return self._sender
+
+    def _fixture(self, fixture_id: str) -> dict[str, Any]:
+        fixture = self.fixtures.get(fixture_id)
+        if fixture is None:
+            raise KeyError(f"Unknown fixture: {fixture_id}")
+        if not self._is_controllable(fixture):
+            raise ValueError(
+                f"{fixture_id} is not enabled for control: only physically patched "
+                "Hunter 300 fixtures with a verified 16-channel profile are supported"
+            )
+        return fixture
+
+    @staticmethod
+    def _is_controllable(fixture: dict[str, Any]) -> bool:
+        return (
+            fixture.get("profile") == "Hunter 300"
+            and fixture.get("mode_channels") == HUNTER_CHANNELS
+            and fixture.get("channel_map_status") == "verified"
+            and fixture.get("patch_status") == "verified"
+        )
+
+    def is_controllable(self, fixture: dict[str, Any]) -> bool:
+        return self._is_controllable(fixture)
+
+    def controllable_fixtures(self) -> list[dict[str, Any]]:
+        return [
+            dict(fixture)
+            for fixture in self.fixtures.values()
+            if self._is_controllable(fixture)
+        ]
+
+    def _publish_locked(self, universe: int) -> None:
+        if not self._enabled or universe not in self._active_universes:
+            return
+        sender = self._require_started()
+        try:
+            output = sender[universe]
+            output.multicast = self.settings.multicast
+            output.dmx_data = tuple(self._buffers[universe])
+            self._frames_submitted += 1
+        except Exception as exc:
+            self._record_error(f"publish universe {universe}", exc)
+            raise OutputServiceError(f"Could not submit sACN data: {exc}") from exc
+
+    def enable(self) -> dict[str, Any]:
+        with self._lock:
+            sender = self._require_started()
+            if self._disabling:
+                raise OutputServiceError("Output is currently being disabled")
+            if self._enabled:
+                return self.status()
+
+            fixtures = self.controllable_fixtures()
+            if not fixtures:
+                raise OutputServiceError("No verified, patched Hunter 300 fixtures are available")
+
+            universes = {fixture["universe"] for fixture in fixtures}
+            for fixture in fixtures:
+                buffer = self._buffers[fixture["universe"]]
+                start = fixture["start_address"] - 1
+                buffer[start + 1] = 0
+                buffer[start + 2] = 0
+                buffer[start + 9] = self.settings.pan_initial >> 8
+                buffer[start + 10] = self.settings.pan_initial & 255
+                buffer[start + 11] = self.settings.tilt_initial >> 8
+                buffer[start + 12] = self.settings.tilt_initial & 255
+                buffer[start + 14] = 0
+                buffer[start + 15] = 0
+
+            attempted: list[int] = []
+            try:
+                for universe in sorted(universes):
+                    attempted.append(universe)
+                    self._active_universes.add(universe)
+                    sender.activate_output(universe)
+                    output = sender[universe]
+                    if output is None:
+                        raise OutputServiceError(
+                            f"Universe {universe} was activated but has no output object"
+                        )
+                    output.multicast = self.settings.multicast
+                self._enabled = True
+                for universe in sorted(universes):
+                    self._publish_locked(universe)
+            except Exception as exc:
+                rollback_errors = []
+                for universe in reversed(attempted):
+                    try:
+                        sender.deactivate_output(universe)
+                    except Exception as cleanup_exc:
+                        self._record_error(f"deactivate universe {universe}", cleanup_exc)
+                        rollback_errors.append((universe, cleanup_exc))
+                    else:
+                        self._active_universes.discard(universe)
+                self._enabled = bool(self._active_universes)
+                self._record_error("enable output", exc)
+                if rollback_errors:
+                    failed_universes = sorted(self._active_universes)
+                    raise OutputServiceError(
+                        f"Could not enable sACN output and rollback failed; "
+                        f"universes may remain active: {failed_universes}"
+                    ) from exc
+                if isinstance(exc, OutputServiceError):
+                    raise
+                raise OutputServiceError(f"Could not enable sACN output: {exc}") from exc
+            logger.warning("sACN output enabled; physical fixture receipt is not confirmed")
+            return self.status()
+
+    def disable(self) -> dict[str, Any]:
+        with self._lock:
+            if not self._enabled:
+                return self.status()
+            if self._disabling:
+                raise OutputServiceError("Output is already being disabled")
+            sender = self._require_started()
+            self._disabling = True
+            for fixture in self.controllable_fixtures():
+                start = fixture["start_address"] - 1
+                buffer = self._buffers[fixture["universe"]]
+                buffer[start + 1] = 0
+                buffer[start + 2] = 0
+            try:
+                for universe in sorted(self._active_universes):
+                    self._publish_locked(universe)
+            except Exception:
+                self._disabling = False
+                raise
+
+        try:
+            if self.settings.safe_interval:
+                time.sleep(self.settings.safe_interval)
+        except BaseException:
+            with self._lock:
+                self._disabling = False
+            raise
+
+        with self._lock:
+            deactivation_errors = []
+            for universe in sorted(self._active_universes):
+                try:
+                    sender.deactivate_output(universe)
+                except Exception as exc:
+                    self._record_error(f"deactivate universe {universe}", exc)
+                    deactivation_errors.append((universe, exc))
+                else:
+                    self._active_universes.discard(universe)
+            self._enabled = bool(self._active_universes)
+            self._disabling = False
+            if deactivation_errors:
+                universe, exc = deactivation_errors[0]
+                raise OutputServiceError(
+                    f"Could not deactivate universe {universe}: {exc}"
+                ) from exc
+            logger.info("sACN output disabled after transmitting a safe shutter/dimmer state")
+            return self.status()
+
+    def close(self) -> None:
+        try:
+            self.disable()
+        finally:
+            with self._lock:
+                sender = self._sender
+                self._enabled = False
+                self._active_universes.clear()
+                if sender is not None and self._started:
+                    try:
+                        sender.stop()
+                    except Exception as exc:
+                        self._record_error("stop sender", exc)
+                        raise OutputServiceError(f"Could not stop sACN sender: {exc}") from exc
+                self._started = False
+                self._sender = None
+
+    def update_channels(self, fixture_id: str, channels: dict[int, int]) -> dict[str, Any]:
+        if not channels:
+            raise ValueError("At least one channel update is required")
+        for channel, value in channels.items():
+            if not 1 <= channel <= HUNTER_CHANNELS:
+                raise ValueError(f"Relative channel must be between 1 and {HUNTER_CHANNELS}")
+            if not 0 <= value <= 255:
+                raise ValueError(f"Channel {channel} value must be between 0 and 255")
+        if 15 in channels or 16 in channels:
+            raise ValueError("Reset and lamp-control channels are not exposed for ordinary operation")
+        if 2 in channels and channels[2] not in SAFE_SHUTTER_VALUES:
+            raise ValueError("Shutter accepts only verified values: 0, 105, 210, or 255")
+
+        with self._lock:
+            fixture = self._fixture(fixture_id)
+            if self._disabling:
+                raise OutputServiceError("Output is being disabled; channel changes are temporarily blocked")
+            buffer = self._buffers[fixture["universe"]]
+            offset = fixture["start_address"] - 1
+            for channel, value in channels.items():
+                buffer[offset + channel - 1] = value
+            self._publish_locked(fixture["universe"])
+            return self.fixture_values(fixture_id)
+
+    def update_position(
+        self, fixture_id: str, pan: int | None, tilt: int | None
+    ) -> dict[str, Any]:
+        updates: dict[int, int] = {}
+        for value, coarse, fine, name in (
+            (pan, 10, 11, "Pan"),
+            (tilt, 12, 13, "Tilt"),
+        ):
+            if value is not None:
+                if not 0 <= value <= 65535:
+                    raise ValueError(f"{name} must be between 0 and 65535")
+                updates[coarse] = value >> 8
+                updates[fine] = value & 255
+        if not updates:
+            raise ValueError("At least one of Pan or Tilt is required")
+        return self.update_channels(fixture_id, updates)
+
+    def update_intensity(
+        self, fixture_id: str, dimmer: int | None, shutter: str | None
+    ) -> dict[str, Any]:
+        updates: dict[int, int] = {}
+        if dimmer is not None:
+            if not 0 <= dimmer <= 255:
+                raise ValueError("Dimmer must be between 0 and 255")
+            updates[3] = dimmer
+        if shutter is not None:
+            if shutter not in {"open", "closed"}:
+                raise ValueError("Shutter must be 'open' or 'closed'")
+            updates[2] = 105 if shutter == "open" else 0
+        if not updates:
+            raise ValueError("At least one intensity control is required")
+        return self.update_channels(fixture_id, updates)
+
+    def blackout(self) -> dict[str, Any]:
+        with self._lock:
+            for fixture in self.controllable_fixtures():
+                start = fixture["start_address"] - 1
+                buffer = self._buffers[fixture["universe"]]
+                buffer[start + 1] = 0
+                buffer[start + 2] = 0
+            for universe in sorted(self._active_universes):
+                self._publish_locked(universe)
+            return self.status()
+
+    def fixture_values(self, fixture_id: str) -> dict[str, Any]:
+        with self._lock:
+            fixture = self._fixture(fixture_id)
+            offset = fixture["start_address"] - 1
+            buffer = self._buffers[fixture["universe"]]
+            channels = {
+                channel: buffer[offset + channel - 1]
+                for channel in range(1, HUNTER_CHANNELS + 1)
+            }
+            return {
+                "fixture_id": fixture_id,
+                "universe": fixture["universe"],
+                "start_address": fixture["start_address"],
+                "channels": channels,
+                "pan": channels[10] * 256 + channels[11],
+                "tilt": channels[12] * 256 + channels[13],
+            }
+
+    def universe_buffer(self, universe: int) -> dict[str, Any]:
+        if not 1 <= universe <= 63999:
+            raise ValueError("Universe must be between 1 and 63999")
+        with self._lock:
+            buffer = self._buffers.setdefault(universe, [0] * DMX_CHANNELS)
+            return {"universe": universe, "channels": list(buffer)}
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "sender_started": self._started,
+                "output_enabled": self._enabled,
+                "disabling": self._disabling,
+                "active_universes": sorted(self._active_universes),
+                "bind_address": self.settings.bind_address,
+                "default_universe": self.settings.universe,
+                "fps": self.settings.fps,
+                "multicast": self.settings.multicast,
+                "frames_submitted": self._frames_submitted,
+                "packets_sent": None,
+                "packets_sent_note": (
+                    "sacn 1.11.0 no expone confirmación ni contador de datagramas enviados; "
+                    "frames_submitted solo cuenta actualizaciones entregadas a la librería."
+                ),
+                "physical_hardware_confirmed": False,
+                "last_error": self._last_error,
+                "started_at": self._created_at.isoformat(),
+            }
+
+    def errors(self) -> dict[str, Any]:
+        with self._lock:
+            return {"errors": list(self._errors), "last_error": self._last_error}
