@@ -40,3 +40,12 @@ class IntensityUpdateRequest(BaseModel):
 
     dimmer: int | None = Field(default=None, ge=0, le=255)
     shutter: Literal["open", "closed"] | None = None
+
+
+class MotionSettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["direct", "smooth", "cinematic"] | None = None
+    speed: int | None = Field(default=None, ge=0, le=100)
+    acceleration: int | None = Field(default=None, ge=0, le=100)
+    smoothness: int | None = Field(default=None, ge=0, le=100)
