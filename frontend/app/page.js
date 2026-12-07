@@ -91,6 +91,8 @@ export default function Home() {
   );
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [motion, setMotion] = useState(null);
+  const lastLocalPositionRef = useRef(0);
   const pendingRef = useRef(new Map());
   const sendingRef = useRef(false);
   const timerRef = useRef(null);
@@ -120,7 +122,16 @@ export default function Home() {
         request(`/api/fixtures/${fixtureId}/values`),
         request(`/api/universes/${universe}/dmx`),
       ]);
-      setValues(fixtureData);
+      setValues((old) => {
+        // Prevent periodic reads from pulling the joystick backwards mid-drag.
+        if (performance.now() - lastLocalPositionRef.current < 1200 && old) {
+          return { ...fixtureData, pan: old.pan, tilt: old.tilt,
+            channels: { ...fixtureData.channels,
+              10: old.channels[10], 11: old.channels[11],
+              12: old.channels[12], 13: old.channels[13] } };
+        }
+        return fixtureData;
+      });
       setDmx(universeData.channels);
     } catch (reason) {
       setError(`No se pudo leer el estado DMX: ${reason.message}`);
@@ -139,9 +150,36 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, [refreshFixture]);
 
+  useEffect(() => {
+    let mounted = true;
+    const update = async () => {
+      try {
+        const result = await request(`/api/fixtures/${fixtureId}/motion`);
+        if (mounted) setMotion(result);
+      } catch (reason) {
+        if (mounted) setError(`Motion Engine: ${reason.message}`);
+      }
+    };
+    update();
+    const timer = window.setInterval(update, 800);
+    return () => { mounted = false; window.clearInterval(timer); };
+  }, [fixtureId]);
+
+  const configureMotion = async (changes) => {
+    try {
+      setMotion(await request(`/api/fixtures/${fixtureId}/motion`, {
+        method: "PATCH", body: JSON.stringify(changes),
+      }));
+      setError("");
+    } catch (reason) {
+      setError(`No se pudo configurar movimiento: ${reason.message}`);
+    }
+  };
+
   const flushUpdates = useCallback(async () => {
     if (sendingRef.current) return;
     sendingRef.current = true;
+    timerRef.current = null;
     const updates = Array.from(pendingRef.current.entries());
     pendingRef.current.clear();
     try {
@@ -156,7 +194,10 @@ export default function Home() {
     } finally {
       sendingRef.current = false;
       if (pendingRef.current.size) {
-        timerRef.current = window.setTimeout(flushUpdates, 0);
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          flushUpdates();
+        }, 25);
       }
     }
   }, []);
@@ -171,8 +212,13 @@ export default function Home() {
       next.tilt = next.channels[12] * 256 + next.channels[13];
       return next;
     });
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(flushUpdates, 80);
+    // Fixed cadence rather than an 80 ms debounce that resets while dragging.
+    if (!timerRef.current && !sendingRef.current) {
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        flushUpdates();
+      }, 25);
+    }
   }, [fixtureId, flushUpdates]);
 
   useEffect(() => () => {
@@ -223,12 +269,15 @@ export default function Home() {
     }
   };
 
-  const updatePosition = (pan, tilt) => queueChannels({
+  const updatePosition = (pan, tilt) => {
+    lastLocalPositionRef.current = performance.now();
+    queueChannels({
     10: pan >> 8,
     11: pan & 255,
     12: tilt >> 8,
     13: tilt & 255,
-  });
+    });
+  };
 
   const channelValue = (number) => values?.channels?.[number] ?? 0;
   const outputEnabled = Boolean(status?.output_enabled);
@@ -310,6 +359,34 @@ export default function Home() {
             <Slider label="Pan 16-bit" value={values?.pan} max={65535} onChange={(pan) => updatePosition(pan, values?.tilt ?? 32768)} />
             <Slider label="Tilt 16-bit" value={values?.tilt} max={65535} onChange={(tilt) => updatePosition(values?.pan ?? 32768, tilt)} />
           </div>
+          <section className="motion-settings">
+            <p className="eyebrow">MOTION ENGINE PRO · 40 HZ</p>
+            <label className="field-label" htmlFor="motion-mode">MOTION MODE</label>
+            <select id="motion-mode" value={motion?.mode || "smooth"} onChange={(event) => configureMotion({ mode: event.target.value })}>
+              <option value="direct">DIRECT · baja latencia</option>
+              <option value="smooth">SMOOTH · fluido</option>
+              <option value="cinematic">CINEMATIC · lento</option>
+            </select>
+            <Slider label="Velocidad máxima" value={motion?.speed ?? 75} max={100} onChange={(speed) => {
+              setMotion((previous) => previous ? { ...previous, speed } : previous);
+              configureMotion({ speed });
+            }} />
+            <Slider label="Aceleración" value={motion?.acceleration ?? 70} max={100} onChange={(acceleration) => {
+              setMotion((previous) => previous ? { ...previous, acceleration } : previous);
+              configureMotion({ acceleration });
+            }} />
+            <Slider label="Suavidad" value={motion?.smoothness ?? 45} max={100} onChange={(smoothness) => {
+              setMotion((previous) => previous ? { ...previous, smoothness } : previous);
+              configureMotion({ smoothness });
+            }} />
+            <dl className="metrics">
+              <div><dt>Objetivo Pan/Tilt</dt><dd>{motion?.target_pan ?? "—"} / {motion?.target_tilt ?? "—"}</dd></div>
+              <div><dt>Posición comandada</dt><dd>{motion?.commanded_pan ?? "—"} / {motion?.commanded_tilt ?? "—"}</dd></div>
+              <div><dt>Hz estimados</dt><dd>{motion?.tick_hz_estimate ?? "—"}</dd></div>
+              <div><dt>Latencia interna estimada</dt><dd>{motion?.internal_target_to_first_step_ms ?? "—"} ms</dd></div>
+            </dl>
+            <p className="helper-text">Posición comandada; no es telemetría de la luminaria.</p>
+          </section>
         </article>
 
         <article className="panel intensity-panel">
