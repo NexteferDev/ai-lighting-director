@@ -1,5 +1,7 @@
 """Motion Planner regression tests; never starts a real sACN sender."""
 import unittest
+import threading
+import time
 
 from app.motion_engine import MotionPlanner, encode16
 from app.sacn_service import SacnOutput, SacnSettings
@@ -168,6 +170,73 @@ class MotionIntegrationTests(unittest.TestCase):
         self.service.disable()
         self.assertFalse(self.service.status()["output_enabled"])
         self.assertEqual(self.sender.activated, [])
+
+
+class ActiveMotionWorkerTests(unittest.TestCase):
+    """Tests the real planner thread using an in-memory sender, never network IO."""
+
+    def setUp(self):
+        self.fake = FakeSender()
+        self.service = SacnOutput(
+            [hunter_fixture()],
+            SacnSettings(fps=40, safe_interval=0),
+            sender_factory=lambda **_: self.fake,
+        )
+        self.service.start()
+        self.service.enable()
+
+    def tearDown(self):
+        self.service.close()
+
+    def wait_for(self, condition, timeout=1.5):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if condition():
+                return True
+            time.sleep(.01)
+        return False
+
+    def test_worker_reaches_target_and_preserves_optical_channels(self):
+        self.service.configure_motion("hunter-01", mode="direct")
+        self.service.update_channels("hunter-01", {1: 87, 4: 43, 5: 22})
+        self.service.update_position("hunter-01", 0x1234, 0x5678)
+        self.assertTrue(self.wait_for(lambda:
+            self.service.motion_status("hunter-01")["commanded_pan"] == 0x1234
+        ))
+        buffer = self.service.universe_buffer(1)["channels"]
+        self.assertEqual(buffer[138:142], [0x12, 0x34, 0x56, 0x78])
+        self.assertEqual([buffer[129], buffer[132], buffer[133]], [87, 43, 22])
+        self.assertGreater(self.service.motion_status("hunter-01")["ticks"], 0)
+
+    def test_disable_cancels_pending_motion_and_stops_new_frames(self):
+        self.service.configure_motion("hunter-01", mode="cinematic")
+        self.service.update_position("hunter-01", 65535, 0)
+        self.assertTrue(self.wait_for(lambda:
+            self.service.motion_status("hunter-01")["ticks"] >= 2
+        ))
+        self.service.disable()
+        before = self.service.universe_buffer(1)["channels"][138:142]
+        self.assertFalse(self.service.motion_status("hunter-01")["output_enabled"])
+        time.sleep(.12)
+        after = self.service.universe_buffer(1)["channels"][138:142]
+        self.assertEqual(before, after)
+        self.assertEqual(self.fake.outputs, {})
+
+    def test_concurrent_targets_replace_outdated_positions(self):
+        self.service.configure_motion("hunter-01", mode="direct")
+        workers = [threading.Thread(target=self.service.update_position,
+                    args=("hunter-01", value, 5000)) for value in range(10000, 20000, 500)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        self.service.update_position("hunter-01", 0xABCD, 0x1234)
+        self.assertTrue(self.wait_for(lambda:
+            self.service.motion_status("hunter-01")["commanded_pan"] == 0xABCD
+        ))
+        self.assertEqual(self.service.universe_buffer(1)["channels"][138:142],
+                         [0xAB, 0xCD, 0x12, 0x34])
+
 
 
 if __name__ == "__main__":
