@@ -138,3 +138,11 @@ input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 2px s
 .motion-settings .metrics { margin-top: 3px; }
 .motion-settings .metrics dt { font-size: 10px; }
 .motion-settings .metrics dd { color: var(--accent); font-size: 10px; }
+
+.effects-panel { padding: 18px; margin-top: 16px; }
+.effects-controls { display: grid; grid-template-columns: repeat(4, minmax(145px, 1fr)); gap: 18px; align-items: end; }
+.effects-controls select { width: 100%; min-width: 0; }
+.effects-buttons { display: flex; gap: 10px; align-items: end; grid-column: 1 / -1; }
+.effects-panel .helper-text { margin-top: 12px; }
+@media (max-width: 900px) { .effects-controls { grid-template-columns: repeat(2, minmax(120px, 1fr)); } }
+@media (max-width: 550px) { .effects-controls { grid-template-columns: 1fr; } .effects-buttons { flex-wrap: wrap; } }
