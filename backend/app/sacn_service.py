@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from .motion_engine import MotionPlanner, encode16
+from .effects_engine import EffectConfig, EffectRunner
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,9 @@ class SacnOutput:
             fixture["id"]: MotionPlanner(self.settings.pan_initial, self.settings.tilt_initial)
             for fixture in fixtures if self._is_controllable(fixture)
         }
+        self._effects: dict[str, EffectRunner] = {
+            fixture_id: EffectRunner() for fixture_id in self._motions
+        }
         self._motion_stop = threading.Event()
         self._motion_thread: threading.Thread | None = None
         for fixture in fixtures:
@@ -219,6 +223,9 @@ class SacnOutput:
                     continue
                 changed: set[int] = set()
                 for fixture_id, planner in self._motions.items():
+                    point = self._effects[fixture_id].next_point(now)
+                    if point is not None:
+                        planner.target(*point)
                     if planner.advance(elapsed, now):
                         fixture = self.fixtures[fixture_id]
                         buffer = self._buffers[fixture["universe"]]
@@ -253,6 +260,41 @@ class SacnOutput:
             planner.configure(mode=mode, speed=speed,
                               acceleration=acceleration, smoothness=smoothness)
             return self.motion_status(fixture_id)
+
+    def effect_status(self, fixture_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._fixture(fixture_id)
+            return dict(
+                self._effects[fixture_id].status(),
+                fixture_id=fixture_id,
+                output_enabled=self._enabled,
+            )
+
+    def start_effect(self, fixture_id: str, kind: str, radius_pan: int,
+                     radius_tilt: int, period_seconds: float) -> dict[str, Any]:
+        with self._lock:
+            self._fixture(fixture_id)
+            if not self._enabled or self._disabling:
+                raise OutputServiceError("Enable output before starting an automatic effect")
+            planner = self._motions[fixture_id]
+            config = EffectConfig(
+                kind=kind,
+                center_pan=round(planner.pan.position),
+                center_tilt=round(planner.tilt.position),
+                radius_pan=radius_pan,
+                radius_tilt=radius_tilt,
+                period_seconds=period_seconds,
+            )
+            # Automatic effects may not change shutter, dimmer, or optical channels.
+            self._effects[fixture_id].start(config)
+            return self.effect_status(fixture_id)
+
+    def stop_effect(self, fixture_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._fixture(fixture_id)
+            self._effects[fixture_id].stop()
+            self._motions[fixture_id].cancel()
+            return self.effect_status(fixture_id)
 
     def _require_started(self) -> Any:
         if not self._started or self._sender is None:
@@ -326,6 +368,7 @@ class SacnOutput:
                 buffer[start + 10] = self.settings.pan_initial & 255
                 buffer[start + 11] = self.settings.tilt_initial >> 8
                 buffer[start + 12] = self.settings.tilt_initial & 255
+                self._effects[fixture["id"]].stop()
                 self._motions[fixture["id"]].reset(
                     self.settings.pan_initial, self.settings.tilt_initial
                 )
@@ -379,6 +422,8 @@ class SacnOutput:
                 raise OutputServiceError("Output is already being disabled")
             sender = self._require_started()
             self._disabling = True
+            for effect in self._effects.values():
+                effect.stop()
             for planner in self._motions.values():
                 planner.cancel()
             for fixture in self.controllable_fixtures():
@@ -470,6 +515,8 @@ class SacnOutput:
             tilt = ((channels.get(12, existing_tilt >> 8) << 8)
                     | channels.get(13, existing_tilt & 255)) if motion_channels.intersection({12, 13}) else None
             if pan is not None or tilt is not None:
+                # Manual controls always preempt the running automatic effect.
+                self._effects[fixture_id].stop()
                 self._motions[fixture_id].target(pan, tilt)
             # Direct updates are retained while output is disabled for compatibility.
             # When enabled, the periodic planner exclusively owns four position slots.
@@ -511,6 +558,8 @@ class SacnOutput:
 
     def blackout(self) -> dict[str, Any]:
         with self._lock:
+            for effect in self._effects.values():
+                effect.stop()
             for planner in self._motions.values():
                 planner.cancel()
             for fixture in self.controllable_fixtures():
