@@ -461,13 +461,14 @@ class SacnOutput:
             buffer = self._buffers[fixture["universe"]]
             offset = fixture["start_address"] - 1
             motion_channels = set(channels).intersection({10, 11, 12, 13})
-            # Reject incomplete 16-bit axes rather than tearing coarse/fine bytes.
-            if (10 in motion_channels) != (11 in motion_channels):
-                raise ValueError("Pan coarse and fine must be submitted together")
-            if (12 in motion_channels) != (13 in motion_channels):
-                raise ValueError("Tilt coarse and fine must be submitted together")
-            pan = channels[10] * 256 + channels[11] if 10 in channels else None
-            tilt = channels[12] * 256 + channels[13] if 12 in channels else None
+            # Backward-compatible single-byte updates: merge with the last
+            # commanded complete axis, then submit a coherent 16-bit target.
+            existing_pan = self._motions[fixture_id].pan.target
+            existing_tilt = self._motions[fixture_id].tilt.target
+            pan = ((channels.get(10, existing_pan >> 8) << 8)
+                   | channels.get(11, existing_pan & 255)) if motion_channels.intersection({10, 11}) else None
+            tilt = ((channels.get(12, existing_tilt >> 8) << 8)
+                    | channels.get(13, existing_tilt & 255)) if motion_channels.intersection({12, 13}) else None
             if pan is not None or tilt is not None:
                 self._motions[fixture_id].target(pan, tilt)
             # Direct updates are retained while output is disabled for compatibility.
