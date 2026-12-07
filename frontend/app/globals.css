@@ -132,3 +132,9 @@ input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 2px s
   .dmx-grid { grid-template-columns: repeat(8, minmax(30px, 1fr)); }
   .footer-note { flex-direction: column; }
 }
+
+.motion-settings { display: grid; gap: 13px; margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+.motion-settings > select { width: 100%; }
+.motion-settings .metrics { margin-top: 3px; }
+.motion-settings .metrics dt { font-size: 10px; }
+.motion-settings .metrics dd { color: var(--accent); font-size: 10px; }
