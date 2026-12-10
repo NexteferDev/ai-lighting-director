@@ -54,7 +54,7 @@ class MotionSettingsRequest(BaseModel):
 class EffectStartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["circle", "ellipse", "figure8", "sweep"]
+    kind: Literal["circle", "ellipse", "figure8", "sweep", "vertical", "diagonal", "wave", "square", "spiral"]
     radius_pan: int = Field(default=4000, ge=0, le=8192, strict=True)
     radius_tilt: int = Field(default=2500, ge=0, le=8192, strict=True)
     period_seconds: float = Field(default=8.0, ge=2, le=30)
