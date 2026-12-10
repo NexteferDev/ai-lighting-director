@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from .motion_engine import clamp16, encode16
 
-KINDS = frozenset({"circle", "ellipse", "figure8", "sweep"})
+KINDS = frozenset({"circle", "ellipse", "figure8", "sweep", "vertical", "diagonal", "wave", "square", "spiral"})
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,20 @@ class EffectConfig:
             x, y = math.sin(theta), math.cos(theta)
         elif self.kind == "figure8":
             x, y = math.sin(theta), math.sin(2 * theta) / 2
-        else:  # sweep: eased triangle wave; tilt stays at the center
+        elif self.kind == "vertical":
+            x, y = 0.0, math.sin(theta)
+        elif self.kind == "diagonal":
+            x = y = math.sin(theta)
+        elif self.kind == "wave":
+            x, y = math.sin(theta), math.sin(3 * theta)
+        elif self.kind == "square":
+            # Rounded square avoids instantaneous corner changes.
+            x, y = math.tanh(3 * math.sin(theta)), math.tanh(3 * math.cos(theta))
+        elif self.kind == "spiral":
+            # Smooth periodic expanding/contracting spiral, no reset jump.
+            radius = (1 - math.cos(theta)) / 2
+            x, y = radius * math.sin(2 * theta), radius * math.cos(2 * theta)
+        else:  # sweep: eased horizontal movement
             x = -math.cos(theta)
             y = 0.0
         return (
@@ -60,6 +73,8 @@ class EffectConfig:
             "center_tilt": self.center_tilt,
             "radius_pan": self.radius_pan, "radius_tilt": self.radius_tilt,
             "period_seconds": self.period_seconds,
+            "invert_pan": self.invert_pan, "invert_tilt": self.invert_tilt,
+            "phase_degrees": self.phase_degrees,
         }
 
 
