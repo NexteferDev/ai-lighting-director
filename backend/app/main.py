@@ -15,6 +15,7 @@ from .api_models import (
     IntensityUpdateRequest,
     PositionUpdateRequest,
     MotionSettingsRequest,
+    EffectStartRequest,
     PreviewRequest,
 )
 from .sacn_service import OutputServiceError, SacnOutput, SacnSettings
@@ -52,7 +53,7 @@ async def lifespan(_: FastAPI):
         await asyncio.to_thread(output.close)
 
 
-app = FastAPI(title="AI Lighting Director API", version="0.3.0-dev", lifespan=lifespan)
+app = FastAPI(title="AI Lighting Director API", version="0.4.0-dev", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -185,3 +186,18 @@ def motion_status(fixture_id: str) -> dict[str, Any]:
 @app.patch("/api/fixtures/{fixture_id}/motion")
 def motion_configuration(fixture_id: str, request: MotionSettingsRequest) -> dict[str, Any]:
     return invoke(output.configure_motion, fixture_id, **request.model_dump(exclude_none=True))
+
+
+@app.get("/api/fixtures/{fixture_id}/effect")
+def effect_status(fixture_id: str) -> dict[str, Any]:
+    return invoke(output.effect_status, fixture_id)
+
+
+@app.post("/api/fixtures/{fixture_id}/effect/start")
+def start_effect(fixture_id: str, request: EffectStartRequest) -> dict[str, Any]:
+    return invoke(output.start_effect, fixture_id, **request.model_dump())
+
+
+@app.post("/api/fixtures/{fixture_id}/effect/stop")
+def stop_effect(fixture_id: str) -> dict[str, Any]:
+    return invoke(output.stop_effect, fixture_id)
