@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import SceneEditor from "./SceneEditor";
+import MusicStudio from "./MusicStudio";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
 const channelLabels = [
@@ -605,7 +606,7 @@ export default function Home() {
         <p className="helper-text">Guardado en este navegador. Cargar no inicia movimiento ni transmite DMX.</p>
       </section>
       <div hidden={tab!=="scenes"&&tab!=="shows"}><SceneEditor fixtures={fixtures} fixtureId={fixtureId} group={group} request={request} view={tab}/></div>
-      {tab==="music"&&<section className="panel"><h2>Sincronización musical</h2><p>Disponible en una versión futura. No captura audio todavía.</p></section>}
+      {tab==="music"&&<MusicStudio/>}
       <section className="panel monitor-panel" hidden={tab!=="settings"}>
         <div className="panel-heading monitor-heading">
           <div><p className="eyebrow">LIVE DATA</p><h2>512-channel DMX monitor</h2></div>
