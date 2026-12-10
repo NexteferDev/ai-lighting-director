@@ -81,5 +81,6 @@ class MusicStartRequest(BaseModel):
 class MusicBeatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=20, max_length=100)
-    amplitude: int | None = Field(default=None, ge=0, le=4000, strict=True)
+    amplitude: int | None = Field(default=None, ge=0, le=32767, strict=True)
+    amplitude_tilt: int | None = Field(default=None, ge=0, le=32767, strict=True)
     mirror: bool = False
