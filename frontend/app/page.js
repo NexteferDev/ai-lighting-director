@@ -107,6 +107,8 @@ export default function Home() {
   const [effectTilt, setEffectTilt] = useState(1200);
   const [effectPeriod, setEffectPeriod] = useState(10);
   const [effectBusy, setEffectBusy] = useState(false);
+  const [effectMirror, setEffectMirror] = useState(false);
+  const [effectPhase, setEffectPhase] = useState(0);
   const lastLocalPositionRef = useRef(0);
   const pendingRef = useRef(new Map());
   const sendingRef = useRef(false);
@@ -210,14 +212,16 @@ export default function Home() {
           timerRef.current = null;
         }
       }
-      const result = await request(`/api/fixtures/${fixtureId}/effect/${action}`, {
+      const targets = group ? fixtures : fixtures.filter(f=>f.id===fixtureId);
+      const result = await request(action === "stop" && !group ? `/api/fixtures/${fixtureId}/effect/stop` : `/api/effects/group/${action}`, {
         method: "POST",
         ...(action === "start" ? { body: JSON.stringify({
           kind: effectKind, radius_pan: effectPan,
           radius_tilt: effectTilt, period_seconds: effectPeriod,
+          fixtures: targets.map((f,i)=>({fixture_id:f.id, center_pan:calibration[f.id]?.panCenter ?? 32768, center_tilt:calibration[f.id]?.tiltCenter ?? 32768, invert_pan: Boolean(calibration[f.id]?.panInvert) !== Boolean(effectMirror && i%2), invert_tilt:!!calibration[f.id]?.tiltInvert, phase_degrees:i%2 ? effectPhase : 0})),
         }) } : {}),
       });
-      setEffectState(result);
+      setEffectState(result.fixtures?.find(f=>f.fixture_id===fixtureId) ?? result);
       setError("");
     } catch (reason) {
       setError(`Efecto automático: ${reason.message}`);
@@ -525,11 +529,13 @@ export default function Home() {
           <div className="control">
             <Slider label="Duración por ciclo (seg)" value={effectPeriod} max={30} onChange={(value) => setEffectPeriod(Math.max(2, value))} />
           </div>
+          <label><input type="checkbox" checked={effectMirror} onChange={e=>setEffectMirror(e.target.checked)}/> Movimiento espejo</label>
+          <Slider label="Desfase entre Hunter (grados)" max={360} value={effectPhase} onChange={setEffectPhase}/>
           <div className="effects-buttons">
             <button className="button button-primary" onClick={() => runEffect("start")} disabled={!outputEnabled || effectBusy || busy}>
               START EFFECT
             </button>
-            <button className="button button-muted" onClick={() => runEffect("stop")} disabled={!effectState?.active || effectBusy}>
+            <button className="button button-muted" onClick={() => runEffect("stop")} disabled={effectBusy}>
               STOP EFFECT
             </button>
           </div>
