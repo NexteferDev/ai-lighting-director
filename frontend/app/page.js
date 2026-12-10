@@ -81,6 +81,15 @@ function Joystick({ pan, tilt, onChange }) {
 export default function Home() {
   const [fixtures, setFixtures] = useState([]);
   const [fixtureId, setFixtureId] = useState("hunter-01");
+  const [group, setGroup] = useState(false);
+  const [calibration, setCalibration] = useState({});
+  const safetyRef = useRef(false);
+  useEffect(() => { try { setCalibration(JSON.parse(localStorage.getItem("ald-calibration-v1") || "{}")); } catch {} }, []);
+  const saveCalibration = (changes) => {
+    const next = {...calibration, [fixtureId]: {...calibration[fixtureId], ...changes}};
+    setCalibration(next);
+    try { localStorage.setItem("ald-calibration-v1", JSON.stringify(next)); } catch { setError("No se pudo guardar calibración local"); }
+  };
   const [universe, setUniverse] = useState(1);
   const [values, setValues] = useState(null);
   const [dmx, setDmx] = useState(Array(512).fill(0));
@@ -130,13 +139,15 @@ export default function Home() {
               10: old.channels[10], 11: old.channels[11],
               12: old.channels[12], 13: old.channels[13] } };
         }
-        return fixtureData;
+        const c = calibration[fixtureId] || {};
+        const logical = (axis, v) => Math.max(0,Math.min(65535,32768+(c[axis+"Invert"]?-1:1)*(v-(c[axis+"Center"]??32768))));
+        return {...fixtureData, pan:logical("pan",fixtureData.pan), tilt:logical("tilt",fixtureData.tilt)};
       });
       setDmx(universeData.channels);
     } catch (reason) {
       setError(`No se pudo leer el estado DMX: ${reason.message}`);
     }
-  }, [fixtureId, universe]);
+  }, [fixtureId, universe, calibration]);
 
   useEffect(() => {
     refresh();
@@ -184,6 +195,7 @@ export default function Home() {
     pendingRef.current.clear();
     try {
       for (const [id, channels] of updates) {
+        if (safetyRef.current) break;
         await request(`/api/fixtures/${id}/channels`, {
           method: "PATCH",
           body: JSON.stringify({ channels }),
@@ -203,8 +215,21 @@ export default function Home() {
   }, []);
 
   const queueChannels = useCallback((channels) => {
-    const current = pendingRef.current.get(fixtureId) || {};
-    pendingRef.current.set(fixtureId, { ...current, ...channels });
+    if (safetyRef.current || !status?.output_enabled || busy) return;
+    for (const id of (group ? fixtures.map(f => f.id) : [fixtureId])) {
+      const mapped = {...channels};
+      const c = calibration[id] || {};
+      for (const [axis, hi, lo] of [["pan",10,11],["tilt",12,13]]) {
+        if (hi in mapped && lo in mapped) {
+          const v = mapped[hi]*256+mapped[lo];
+          const center = c[axis+"Center"] ?? 32768;
+          const target = Math.max(0,Math.min(65535,center+(c[axis+"Invert"] ? -1 : 1)*(v-32768)));
+          mapped[hi]=target>>8; mapped[lo]=target&255;
+        }
+      }
+      const current = pendingRef.current.get(id) || {};
+      pendingRef.current.set(id, {...current,...mapped});
+    }
     setValues((previous) => {
       if (!previous) return previous;
       const next = { ...previous, channels: { ...previous.channels, ...channels } };
@@ -219,7 +244,7 @@ export default function Home() {
         flushUpdates();
       }, 25);
     }
-  }, [fixtureId, flushUpdates]);
+  }, [fixtureId, flushUpdates, group, fixtures, calibration, status, busy]);
 
   useEffect(() => () => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -240,6 +265,7 @@ export default function Home() {
 
   const postOutputAction = async (action) => {
     // Discard UI updates not yet submitted before a safety action.
+    safetyRef.current = true;
     pendingRef.current.clear();
     if (timerRef.current) {
       window.clearTimeout(timerRef.current);
@@ -247,11 +273,13 @@ export default function Home() {
     }
     setBusy(true);
     try {
+      while (sendingRef.current) await new Promise(resolve => window.setTimeout(resolve, 10));
       setStatus(await request(`/api/output/${action}`, { method: "POST" }));
       setError("");
     } catch (reason) {
       setError(`La operación ${action} falló: ${reason.message}`);
     } finally {
+      safetyRef.current = false;
       setBusy(false);
     }
   };
@@ -366,6 +394,14 @@ export default function Home() {
             <Slider label="Tilt 16-bit" value={values?.tilt} max={65535} onChange={(tilt) => updatePosition(values?.pan ?? 32768, tilt)} />
           </div>
           <section className="motion-settings">
+            <p className="eyebrow">GROUP & CALIBRATION</p>
+            <label><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)} /> Controlar todas las Hunter</label>
+            <p className="helper-text">Calibración de la luminaria seleccionada; guardada en este navegador.</p>
+            <label><input type="checkbox" checked={!!calibration[fixtureId]?.panInvert} onChange={e=>saveCalibration({panInvert:e.target.checked})}/> Invertir PAN</label>
+            <label><input type="checkbox" checked={!!calibration[fixtureId]?.tiltInvert} onChange={e=>saveCalibration({tiltInvert:e.target.checked})}/> Invertir TILT</label>
+            <Slider label="Centro PAN" max={65535} value={calibration[fixtureId]?.panCenter ?? 32768} onChange={v=>saveCalibration({panCenter:v})}/>
+            <Slider label="Centro TILT" max={65535} value={calibration[fixtureId]?.tiltCenter ?? 32768} onChange={v=>saveCalibration({tiltCenter:v})}/>
+            <button className="button button-muted" onClick={()=>updatePosition(32768,32768)}>Ir al centro calibrado</button>
             <p className="eyebrow">MOTION ENGINE PRO · 40 HZ</p>
             <label className="field-label" htmlFor="motion-mode">MOTION MODE</label>
             <select id="motion-mode" value={motion?.mode || "smooth"} onChange={(event) => configureMotion({ mode: event.target.value })}>
