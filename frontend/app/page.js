@@ -411,7 +411,9 @@ export default function Home() {
   const hardwareConfirmed = Boolean(status?.physical_hardware_confirmed);
 
   return (
-    <main className="console redesigned">
+    <main className="console redesigned pro-studio">
+      <aside className="pro-sidebar"><div className="pro-logo"><span>AL</span><div><strong>LIGHTING</strong><small>DIRECTOR / PRO</small></div></div><nav className="studio-nav" aria-label="Módulos">{[["live","Control en vivo"],["motion","Movimientos"],["scenes","Escenas"],["shows","Espectáculos"],["music","Música"],["settings","Configuración"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} onClick={()=>setTab(id)}><span className="nav-symbol" aria-hidden="true">{{live:"◉",motion:"↝",scenes:"▧",shows:"▷",music:"♫",settings:"⚙"}[id]}</span>{label}</button>)}</nav><div className="pro-sidebar-foot">SHOW DESIGNER<br/><small>0.4 · Desarrollo</small></div></aside>
+      <div className="pro-workspace">
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">AL</div>
@@ -432,7 +434,7 @@ export default function Home() {
 
       <section className="page-heading">
         <div>
-          <p className="eyebrow">CONTROL ROOM <span>/</span> MANUAL CONSOLE</p>
+          <p className="eyebrow">ESTUDIO <span>/</span> ILUMINACIÓN</p>
           <h1>{{live:"Control en vivo",motion:"Movimientos",scenes:"Escenas",shows:"Espectáculos",music:"Música",settings:"Configuración"}[tab]}</h1>
           <p className="subtitle">Selecciona tus luces y utiliza las herramientas de cada apartado.</p>
         </div>
@@ -452,7 +454,7 @@ export default function Home() {
         </div>
       </section>
 
-      <nav className="studio-nav" aria-label="Módulos">{[["live","Control en vivo"],["motion","Movimientos"],["scenes","Escenas"],["shows","Espectáculos"],["music","Música"],["settings","Configuración"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+      
       {error && <div className="alert" role="status">{error}</div>}
 
       <section className="patch-bar panel" hidden={tab==="music"}>
@@ -484,8 +486,8 @@ export default function Home() {
           <div className="panel-heading"><div><p className="eyebrow">MOVEMENT</p><h2>Dirección del haz</h2></div><span className="channel-tag">CH 10–13 · 16 BIT</span></div>
           <div hidden={tab!=="live"}><Joystick pan={values?.pan ?? 32768} tilt={values?.tilt ?? 32768} onChange={updatePosition} />
           <div className="position-sliders">
-            <Slider label="Pan 16-bit" value={values?.pan} max={65535} onChange={(pan) => updatePosition(pan, values?.tilt ?? 32768)} />
-            <Slider label="Tilt 16-bit" value={values?.tilt} max={65535} onChange={(tilt) => updatePosition(values?.pan ?? 32768, tilt)} />
+            <Slider label="Horizontal" value={values?.pan} max={65535} onChange={(pan) => updatePosition(pan, values?.tilt ?? 32768)} />
+            <Slider label="Vertical" value={values?.tilt} max={65535} onChange={(tilt) => updatePosition(values?.pan ?? 32768, tilt)} />
           </div>
           </div><section className="motion-settings" hidden={tab!=="settings"}>
             <p className="eyebrow">Calibración</p>
@@ -499,9 +501,9 @@ export default function Home() {
             <p className="eyebrow">MOTION ENGINE PRO · {status?.fps ?? 40} HZ</p>
             <label className="field-label" htmlFor="motion-mode">Modo de movimiento</label>
             <select id="motion-mode" value={motion?.mode || "smooth"} onChange={(event) => configureMotion({ mode: event.target.value })}>
-              <option value="direct">DIRECT · baja latencia</option>
-              <option value="smooth">SMOOTH · fluido</option>
-              <option value="cinematic">CINEMATIC · lento</option>
+              <option value="direct">Directo</option>
+              <option value="smooth">Fluido</option>
+              <option value="cinematic">Cinemático</option>
             </select>
             <Slider label="Velocidad máxima" value={motion?.speed ?? 75} max={100} onChange={(speed) => {
               setMotion((previous) => previous ? { ...previous, speed } : previous);
@@ -527,7 +529,7 @@ export default function Home() {
 
         <article className="panel intensity-panel" hidden={tab!=="live"}>
           <div className="panel-heading"><div><p className="eyebrow">INTENSITY</p><h2>Intensidad y haz</h2></div><span className="channel-tag">CH 2–3</span></div>
-          <Slider label="Dimmer" value={channelValue(3)} onChange={(value) => queueChannels({ 3: value })} />
+          <Slider label="Intensidad" value={channelValue(3)} onChange={(value) => queueChannels({ 3: value })} />
           <div className="shutter-row">
             <span className="control-title">Shutter</span>
             <div className="segmented">
@@ -570,8 +572,8 @@ export default function Home() {
               <option value="spiral">Espiral continua</option>
             </select>
           </label>
-          <Slider label="Radio Pan (DMX 16 bit)" value={effectPan} max={32767} onChange={setEffectPan} />
-          <Slider label="Radio Tilt (DMX 16 bit)" value={effectTilt} max={32767} onChange={setEffectTilt} />
+          <Slider label="Amplitud horizontal" value={effectPan} max={32767} onChange={setEffectPan} />
+          <Slider label="Amplitud vertical" value={effectTilt} max={32767} onChange={setEffectTilt} />
           <div className="control">
             <Slider label="Duración por ciclo (seg)" value={effectPeriod} max={30} onChange={(value) => setEffectPeriod(Math.max(2, value))} />
           </div>
@@ -646,6 +648,7 @@ export default function Home() {
         <span>AI Lighting Director · Manual mode has priority</span>
         <span>Blackout by software is not a physical emergency stop. Abrupt signal loss may leave the fixture at its last state.</span>
       </footer>
+      </div>
     </main>
   );
 }
