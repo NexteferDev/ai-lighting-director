@@ -62,7 +62,7 @@
       "universe": 1,
       "start_address": 146,
       "channel_map_status": "verified",
-      "patch_status": "planned"
+      "patch_status": "verified"
     },
     {
       "id": "strobe-01",
@@ -87,8 +87,7 @@
   ],
   "notes": [
     "El mapa Hunter 300 de 16 canales fue verificado por el usuario en la luminaria.",
-    "Hunter 300 #1 en dirección 130 es el único patch verificado para control físico.",
-    "Hunter 300 #2 en dirección 146 está previsto, pero debe parchearse y verificarse antes de habilitarlo.",
-    "Los demás perfiles y patches permanecen sin verificar y no se ofrecen para control físico."
+    "Los demás perfiles y patches permanecen sin verificar y no se ofrecen para control físico.",
+    "El usuario confirmó las direcciones A130 y A146 de las dos Hunter instaladas. La respuesta física de Hunter #2 queda pendiente de prueba."
   ]
 }
