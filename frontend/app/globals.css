@@ -161,3 +161,37 @@ input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 2px s
 .redesigned .control-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .redesigned .eyebrow{letter-spacing:.05em}
 @media(max-width:700px){.redesigned .page-heading{position:static}.studio-nav button{min-width:105px}}
+
+/* Professional desktop workspace */
+.pro-studio.console{display:grid;grid-template-columns:224px minmax(0,1fr);max-width:none;margin:0;padding:0;gap:0;min-height:100vh;background:#101216;color:#e6e9ef}
+.pro-sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:#171a20;border-right:1px solid #30343d;padding:24px 14px;box-sizing:border-box}
+.pro-logo{display:flex;align-items:center;gap:12px;margin:0 8px 32px}
+.pro-logo>span{display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:#a5f3fc;color:#101216;font-size:19px;font-weight:900}
+.pro-logo strong,.pro-logo small{display:block;letter-spacing:.09em}
+.pro-logo small,.pro-sidebar-foot small{color:#8d97a6;font-size:11px}
+.pro-sidebar .studio-nav{display:flex;flex-direction:column;gap:5px;margin:0}
+.pro-sidebar .studio-nav button{display:flex;align-items:center;gap:12px;text-align:left;flex:none;background:transparent;border:1px solid transparent;border-radius:7px;color:#aab3c2;padding:14px 12px;font-size:14px}
+.pro-sidebar .studio-nav button:hover{background:#252a33}
+.pro-sidebar .studio-nav button[aria-current=page]{background:#25383e;border-color:#36525b;color:#a5f3fc}
+.nav-symbol{font-size:20px;width:23px;text-align:center}
+.pro-sidebar-foot{margin-top:auto;padding:16px 8px;color:#cbd5e1;font-size:12px;letter-spacing:.08em}
+.pro-workspace{min-width:0;padding:20px 28px 36px}
+.pro-studio .topbar{padding:8px 0 16px;border-bottom:1px solid #30343d}
+.pro-studio .topbar .brand{display:none}
+.pro-studio .status-group{margin-left:auto}
+.pro-studio .page-heading{background:#101216;border-bottom:1px solid #30343d;border-radius:0;padding:18px 0;margin-bottom:18px}
+.pro-studio .panel{background:#191d24;border:1px solid #303640;border-radius:10px;box-shadow:none}
+.pro-studio .patch-bar{background:#1b2028}
+.pro-studio .group-switch{background:#1b2028;border:1px solid #303640}
+.pro-studio .button-primary{background:#a5f3fc;color:#10242b;border-color:#a5f3fc;font-weight:700}
+.pro-studio .button-blackout{background:#c52c38;border-color:#ed5660;color:white}
+.pro-studio .button-muted{background:#262c36;color:#e6e9ef;border-color:#424b59}
+.pro-studio input[type=range]{accent-color:#79dce9}
+.pro-studio .joystick{background-color:#11151c;border-color:#46505e}
+.pro-studio .joystick-dot{background:#a5f3fc;box-shadow:0 0 18px #79dce966}
+.pro-studio .control-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pro-studio .attributes-panel{grid-column:1/-1}
+.pro-studio .attribute-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.pro-studio .panel-heading h2{font-size:20px;letter-spacing:-.02em}
+@media(max-width:950px){.pro-studio.console{grid-template-columns:180px minmax(0,1fr)}.pro-workspace{padding:14px}.pro-studio .control-grid{grid-template-columns:1fr}}
+@media(max-width:650px){.pro-studio.console{display:block}.pro-sidebar{position:static;height:auto;padding:12px}.pro-logo{margin:0 0 12px}.pro-sidebar .studio-nav{flex-direction:row;flex-wrap:wrap}.pro-sidebar .studio-nav button{flex:1;min-width:130px}.pro-sidebar-foot{display:none}}
