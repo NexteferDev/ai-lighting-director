@@ -146,3 +146,18 @@ input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 2px s
 .effects-panel .helper-text { margin-top: 12px; }
 @media (max-width: 900px) { .effects-controls { grid-template-columns: repeat(2, minmax(120px, 1fr)); } }
 @media (max-width: 550px) { .effects-controls { grid-template-columns: 1fr; } .effects-buttons { flex-wrap: wrap; } }
+
+/* Task-based studio */
+.redesigned [hidden]{display:none!important}
+.redesigned{max-width:1440px;margin:auto}
+.redesigned .page-heading{position:sticky;top:0;z-index:20;background:#111827;padding:16px;border-radius:12px;color:#f8fafc}
+.studio-nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 24px}
+.studio-nav button{flex:1;min-width:130px;padding:15px 12px;border:1px solid #475569;border-radius:10px;background:#1e293b;color:#e2e8f0;font-size:15px;font-weight:600;cursor:pointer}
+.studio-nav button[aria-current=page]{background:#2563eb;border-color:#60a5fa;color:white}
+.group-switch{display:flex;align-items:center;gap:10px;padding:12px 16px;margin:12px 0;background:#1e293b;color:#f8fafc;border-radius:10px;font-size:16px}
+.redesigned .panel{border-radius:14px}
+.redesigned .button{min-height:42px}
+.redesigned .button-blackout{background:#b91c1c;color:white;border-color:#ef4444}
+.redesigned .control-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.redesigned .eyebrow{letter-spacing:.05em}
+@media(max-width:700px){.redesigned .page-heading{position:static}.studio-nav button{min-width:105px}}
