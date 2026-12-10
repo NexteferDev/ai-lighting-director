@@ -58,3 +58,17 @@ class EffectStartRequest(BaseModel):
     radius_pan: int = Field(default=4000, ge=0, le=8192, strict=True)
     radius_tilt: int = Field(default=2500, ge=0, le=8192, strict=True)
     period_seconds: float = Field(default=8.0, ge=2, le=30)
+
+
+class GroupEffectFixture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fixture_id: str
+    center_pan: int = Field(ge=0, le=65535)
+    center_tilt: int = Field(ge=0, le=65535)
+    invert_pan: bool = False
+    invert_tilt: bool = False
+    phase_degrees: float = Field(default=0, ge=0, le=360)
+
+
+class GroupEffectRequest(EffectStartRequest):
+    fixtures: list[GroupEffectFixture] = Field(min_length=1, max_length=8)
