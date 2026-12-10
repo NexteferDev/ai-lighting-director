@@ -101,6 +101,12 @@ export default function Home() {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [motion, setMotion] = useState(null);
+  const [effectState, setEffectState] = useState(null);
+  const [effectKind, setEffectKind] = useState("circle");
+  const [effectPan, setEffectPan] = useState(1800);
+  const [effectTilt, setEffectTilt] = useState(1200);
+  const [effectPeriod, setEffectPeriod] = useState(10);
+  const [effectBusy, setEffectBusy] = useState(false);
   const lastLocalPositionRef = useRef(0);
   const pendingRef = useRef(new Map());
   const sendingRef = useRef(false);
@@ -176,6 +182,49 @@ export default function Home() {
     return () => { mounted = false; window.clearInterval(timer); };
   }, [fixtureId]);
 
+  useEffect(() => {
+    let mounted = true;
+    const update = async () => {
+      try {
+        const next = await request(`/api/fixtures/${fixtureId}/effect`);
+        if (mounted) setEffectState(next);
+      } catch (reason) {
+        if (mounted) setError(`Effects Engine: ${reason.message}`);
+      }
+    };
+    update();
+    const interval = window.setInterval(update, 900);
+    return () => { mounted = false; window.clearInterval(interval); };
+  }, [fixtureId]);
+
+  const runEffect = async (action) => {
+    setEffectBusy(true);
+    try {
+      // Discard any old local joystick position before starting an effect.
+      if (action === "start") {
+        if (!outputEnabled) throw new Error("Primero habilita OUTPUT.");
+        if (!window.confirm("Iniciar movimiento automático de Pan/Tilt con el haz cerrado y área despejada?")) return;
+        pendingRef.current.clear();
+        if (timerRef.current) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+      }
+      const result = await request(`/api/fixtures/${fixtureId}/effect/${action}`, {
+        method: "POST",
+        ...(action === "start" ? { body: JSON.stringify({
+          kind: effectKind, radius_pan: effectPan,
+          radius_tilt: effectTilt, period_seconds: effectPeriod,
+        }) } : {}),
+      });
+      setEffectState(result);
+      setError("");
+    } catch (reason) {
+      setError(`Efecto automático: ${reason.message}`);
+    } finally {
+      setEffectBusy(false);
+    }
+  };
   const configureMotion = async (changes) => {
     try {
       setMotion(await request(`/api/fixtures/${fixtureId}/motion`, {
@@ -456,6 +505,37 @@ export default function Home() {
         </article>
       </section>
 
+      <section className="panel effects-panel">
+        <div className="panel-heading">
+          <div><p className="eyebrow">AUTOMATION · v0.3.0 DEV</p><h2>Effects Engine</h2></div>
+          <span className="channel-tag">PAN / TILT ONLY</span>
+        </div>
+        <div className="effects-controls">
+          <label className="control">
+            <span className="control-heading">Trayectoria</span>
+            <select value={effectKind} onChange={(event) => setEffectKind(event.target.value)}>
+              <option value="circle">Círculo</option>
+              <option value="ellipse">Elipse</option>
+              <option value="figure8">Figura de ocho</option>
+              <option value="sweep">Barrido horizontal</option>
+            </select>
+          </label>
+          <Slider label="Radio Pan (DMX 16 bit)" value={effectPan} max={8192} onChange={setEffectPan} />
+          <Slider label="Radio Tilt (DMX 16 bit)" value={effectTilt} max={8192} onChange={setEffectTilt} />
+          <div className="control">
+            <Slider label="Duración por ciclo (seg)" value={effectPeriod} max={30} onChange={(value) => setEffectPeriod(Math.max(2, value))} />
+          </div>
+          <div className="effects-buttons">
+            <button className="button button-primary" onClick={() => runEffect("start")} disabled={!outputEnabled || effectBusy || busy}>
+              START EFFECT
+            </button>
+            <button className="button button-muted" onClick={() => runEffect("stop")} disabled={!effectState?.active || effectBusy}>
+              STOP EFFECT
+            </button>
+          </div>
+        </div>
+        <p className="helper-text">Estado: {effectState?.active ? `RUNNING · ${effectState.effect?.kind}` : "STOPPED"}. Joystick manual, Blackout y Disable Output detienen la automatización. El efecto no abre el haz.</p>
+      </section>
       <section className="panel monitor-panel">
         <div className="panel-heading monitor-heading">
           <div><p className="eyebrow">LIVE DATA</p><h2>512-channel DMX monitor</h2></div>
