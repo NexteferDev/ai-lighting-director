@@ -29,8 +29,8 @@ class EffectConfig:
             encode16(getattr(self, name))
         for name in ("radius_pan", "radius_tilt"):
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 8192:
-                raise ValueError(f"{name} must be an integer 0..8192")
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 32767:
+                raise ValueError(f"{name} must be an integer 0..32767")
         if (isinstance(self.period_seconds, bool)
                 or not isinstance(self.period_seconds, (float, int))
                 or not math.isfinite(self.period_seconds)
