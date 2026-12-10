@@ -289,6 +289,30 @@ class SacnOutput:
             self._effects[fixture_id].start(config)
             return self.effect_status(fixture_id)
 
+    def start_group_effect(self, fixtures, kind, radius_pan, radius_tilt, period_seconds):
+        with self._lock:
+            if not self._enabled or self._disabling:
+                raise OutputServiceError("Enable output before starting an automatic effect")
+            configs = {}
+            for item in fixtures:
+                item = dict(item)
+                fixture_id = item.pop("fixture_id")
+                self._fixture(fixture_id)
+                if fixture_id in configs:
+                    raise ValueError("Duplicate fixture")
+                configs[fixture_id] = EffectConfig(kind=kind, radius_pan=radius_pan,
+                    radius_tilt=radius_tilt, period_seconds=period_seconds, **item)
+            started = time.monotonic()
+            for fixture_id, config in configs.items():
+                self._effects[fixture_id].start(config, started)
+            return {"fixtures": [self.effect_status(i) for i in configs]}
+
+    def stop_group_effect(self):
+        with self._lock:
+            for fixture_id in self._effects:
+                self.stop_effect(fixture_id)
+            return {"fixtures": [self.effect_status(i) for i in self._effects]}
+
     def stop_effect(self, fixture_id: str) -> dict[str, Any]:
         with self._lock:
             self._fixture(fixture_id)
