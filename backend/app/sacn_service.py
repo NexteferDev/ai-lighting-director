@@ -1,4 +1,6 @@
 import ipaddress
+import secrets
+import math
 import logging
 import os
 import threading
@@ -159,6 +161,7 @@ class SacnOutput:
         self._effects: dict[str, EffectRunner] = {
             fixture_id: EffectRunner() for fixture_id in self._motions
         }
+        self._music = None
         self._motion_stop = threading.Event()
         self._motion_thread: threading.Thread | None = None
         for fixture in fixtures:
@@ -221,6 +224,8 @@ class SacnOutput:
             with self._lock:
                 if not self._enabled or self._disabling:
                     continue
+                if self._music and now > self._music['deadline']:
+                    self._stop_music_locked()
                 changed: set[int] = set()
                 for fixture_id, planner in self._motions.items():
                     point = self._effects[fixture_id].next_point(now)
@@ -241,6 +246,51 @@ class SacnOutput:
                     except OutputServiceError:
                         # Keep the sender's error visible; avoid killing the motion worker.
                         pass
+
+    def _stop_music_locked(self):
+        if self._music:
+            for item in self._music["fixtures"]:
+                self._motions[item["fixture_id"]].cancel()
+            self._music = None
+
+    def music_start(self, fixtures):
+        with self._lock:
+            if not self._enabled or self._disabling:
+                raise OutputServiceError("Enable output first")
+            ids = set()
+            for item in fixtures:
+                fid = item["fixture_id"]
+                self._fixture(fid)
+                if fid in ids:
+                    raise ValueError("Duplicate fixture")
+                ids.add(fid)
+                values = self.fixture_values(fid)["channels"]
+                if values[2] or values[3]:
+                    raise ValueError("Close shutter and set dimmer to zero first")
+            self.stop_group_effect()
+            token = secrets.token_urlsafe(24)
+            self._music = {"token": token, "fixtures": fixtures, "deadline": time.monotonic()+1.5, "phase": 0}
+            return {"token": token}
+
+    def music_beat(self, token, amplitude, mirror):
+        with self._lock:
+            m = self._music
+            if not m or m["token"] != token or time.monotonic()>m["deadline"] or not self._enabled or self._disabling:
+                self._stop_music_locked()
+                raise OutputServiceError("Music session expired; start again")
+            m["deadline"] = time.monotonic()+1.5
+            if amplitude is not None:
+                m["phase"] += math.pi/2
+                for i,item in enumerate(m["fixtures"]):
+                    pan = item["center_pan"] + math.sin(m["phase"])*amplitude*(-1 if bool(item["invert_pan"]) != bool(mirror and i%2) else 1)
+                    tilt = item["center_tilt"] + math.cos(m["phase"])*amplitude*.6*(-1 if item["invert_tilt"] else 1)
+                    self._motions[item["fixture_id"]].target(round(max(0,min(65535,pan))),round(max(0,min(65535,tilt))))
+            return {"active": True}
+
+    def music_stop(self):
+        with self._lock:
+            self._stop_music_locked()
+            return {"active": False}
 
     def motion_status(self, fixture_id: str) -> dict[str, Any]:
         with self._lock:
@@ -273,6 +323,7 @@ class SacnOutput:
     def start_effect(self, fixture_id: str, kind: str, radius_pan: int,
                      radius_tilt: int, period_seconds: float) -> dict[str, Any]:
         with self._lock:
+            self._stop_music_locked()
             self._fixture(fixture_id)
             if not self._enabled or self._disabling:
                 raise OutputServiceError("Enable output before starting an automatic effect")
@@ -291,6 +342,7 @@ class SacnOutput:
 
     def start_group_effect(self, fixtures, kind, radius_pan, radius_tilt, period_seconds):
         with self._lock:
+            self._stop_music_locked()
             if not self._enabled or self._disabling:
                 raise OutputServiceError("Enable output before starting an automatic effect")
             configs = {}
@@ -309,12 +361,14 @@ class SacnOutput:
 
     def stop_group_effect(self):
         with self._lock:
+            self._stop_music_locked()
             for fixture_id in self._effects:
                 self.stop_effect(fixture_id)
             return {"fixtures": [self.effect_status(i) for i in self._effects]}
 
     def stop_effect(self, fixture_id: str) -> dict[str, Any]:
         with self._lock:
+            self._stop_music_locked()
             self._fixture(fixture_id)
             self._effects[fixture_id].stop()
             self._motions[fixture_id].cancel()
@@ -440,6 +494,7 @@ class SacnOutput:
 
     def disable(self) -> dict[str, Any]:
         with self._lock:
+            self._stop_music_locked()
             if not self._enabled:
                 return self.status()
             if self._disabling:
@@ -524,6 +579,7 @@ class SacnOutput:
             raise ValueError("Shutter accepts only verified values: 0, 105, 210, or 255")
 
         with self._lock:
+            self._stop_music_locked()
             fixture = self._fixture(fixture_id)
             if self._disabling:
                 raise OutputServiceError("Output is being disabled; channel changes are temporarily blocked")
@@ -582,6 +638,7 @@ class SacnOutput:
 
     def blackout(self) -> dict[str, Any]:
         with self._lock:
+            self._stop_music_locked()
             for effect in self._effects.values():
                 effect.stop()
             for planner in self._motions.values():
