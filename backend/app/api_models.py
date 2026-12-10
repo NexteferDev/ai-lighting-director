@@ -72,3 +72,14 @@ class GroupEffectFixture(BaseModel):
 
 class GroupEffectRequest(EffectStartRequest):
     fixtures: list[GroupEffectFixture] = Field(min_length=1, max_length=8)
+
+
+class MusicStartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fixtures: list[GroupEffectFixture] = Field(min_length=1, max_length=2)
+
+class MusicBeatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=100)
+    amplitude: int | None = Field(default=None, ge=0, le=4000, strict=True)
+    mirror: bool = False
