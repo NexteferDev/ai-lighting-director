@@ -18,6 +18,8 @@ from .api_models import (
     EffectStartRequest,
     GroupEffectRequest,
     PreviewRequest,
+    MusicStartRequest,
+    MusicBeatRequest,
 )
 from .sacn_service import OutputServiceError, SacnOutput, SacnSettings
 
@@ -54,7 +56,7 @@ async def lifespan(_: FastAPI):
         await asyncio.to_thread(output.close)
 
 
-app = FastAPI(title="AI Lighting Director API", version="0.3.0-dev", lifespan=lifespan)
+app = FastAPI(title="AI Lighting Director API", version="0.5.0-dev", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -212,3 +214,15 @@ def start_group_effect(request: GroupEffectRequest):
 @app.post("/api/effects/group/stop")
 def stop_group_effect():
     return invoke(output.stop_group_effect)
+
+@app.post("/api/music/start")
+def music_start(request: MusicStartRequest):
+    return invoke(output.music_start, **request.model_dump())
+
+@app.post("/api/music/beat")
+def music_beat(request: MusicBeatRequest):
+    return invoke(output.music_beat, **request.model_dump())
+
+@app.post("/api/music/stop")
+def music_stop():
+    return invoke(output.music_stop)
