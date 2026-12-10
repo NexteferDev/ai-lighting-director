@@ -529,8 +529,8 @@ export default function Home() {
               <option value="spiral">Espiral continua</option>
             </select>
           </label>
-          <Slider label="Radio Pan (DMX 16 bit)" value={effectPan} max={8192} onChange={setEffectPan} />
-          <Slider label="Radio Tilt (DMX 16 bit)" value={effectTilt} max={8192} onChange={setEffectTilt} />
+          <Slider label="Radio Pan (DMX 16 bit)" value={effectPan} max={32767} onChange={setEffectPan} />
+          <Slider label="Radio Tilt (DMX 16 bit)" value={effectTilt} max={32767} onChange={setEffectTilt} />
           <div className="control">
             <Slider label="Duración por ciclo (seg)" value={effectPeriod} max={30} onChange={(value) => setEffectPeriod(Math.max(2, value))} />
           </div>
