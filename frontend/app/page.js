@@ -109,6 +109,43 @@ export default function Home() {
   const [effectBusy, setEffectBusy] = useState(false);
   const [effectMirror, setEffectMirror] = useState(false);
   const [effectPhase, setEffectPhase] = useState(0);
+  const [presets, setPresets] = useState([]);
+  const [presetName, setPresetName] = useState("");
+  const [presetId, setPresetId] = useState("");
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("ald-effects-v1") || "[]");
+      if (Array.isArray(saved)) setPresets(saved);
+    } catch { setError("No se pudo leer la biblioteca local"); }
+  }, []);
+  const persistPresets = (next) => {
+    try {
+      localStorage.setItem("ald-effects-v1", JSON.stringify(next));
+      setPresets(next);
+      return true;
+    } catch { setError("No se pudo guardar la biblioteca local"); return false; }
+  };
+  const savePreset = () => {
+    const name = presetName.trim();
+    if (!name) { setError("Escribe un nombre para el efecto"); return; }
+    const existing = presets.find(p => p.name === name);
+    if (existing && !window.confirm("¿Reemplazar el efecto guardado?")) return;
+    const id = existing?.id || String(Date.now());
+    const preset = {id, name, kind:effectKind, pan:effectPan, tilt:effectTilt,
+      period:effectPeriod, mirror:effectMirror, phase:effectPhase, group};
+    if (persistPresets([...presets.filter(p=>p.id!==id), preset])) setPresetId(id);
+  };
+  const loadPreset = () => {
+    const p = presets.find(p=>p.id===presetId);
+    if (!p) return;
+    setPresetName(p.name); setEffectKind(p.kind); setEffectPan(p.pan);
+    setEffectTilt(p.tilt); setEffectPeriod(p.period); setEffectMirror(p.mirror);
+    setEffectPhase(p.phase); setGroup(p.group);
+  };
+  const deletePreset = () => {
+    if (!presetId || !window.confirm("¿Eliminar este efecto guardado?")) return;
+    if (persistPresets(presets.filter(p=>p.id!==presetId))) setPresetId("");
+  };
   const lastLocalPositionRef = useRef(0);
   const pendingRef = useRef(new Map());
   const sendingRef = useRef(false);
@@ -124,11 +161,11 @@ export default function Home() {
       const supported = fixtureData.fixtures.filter((fixture) => fixture.supported_for_control);
       setFixtures(supported);
       setStatus(outputData);
-      setError("");
       if (!supported.some((fixture) => fixture.id === fixtureId) && supported.length) {
         setFixtureId(supported[0].id);
       }
     } catch (reason) {
+      setStatus(null);
       setError(`Backend no disponible: ${reason.message}`);
     }
   }, [fixtureId]);
@@ -141,7 +178,7 @@ export default function Home() {
       ]);
       setValues((old) => {
         // Prevent periodic reads from pulling the joystick backwards mid-drag.
-        if (performance.now() - lastLocalPositionRef.current < 1200 && old) {
+        if (performance.now() - lastLocalPositionRef.current < 1200 && old?.fixture_id === fixtureId) {
           return { ...fixtureData, pan: old.pan, tilt: old.tilt,
             channels: { ...fixtureData.channels,
               10: old.channels[10], 11: old.channels[11],
@@ -455,7 +492,7 @@ export default function Home() {
             <Slider label="Centro PAN" max={65535} value={calibration[fixtureId]?.panCenter ?? 32768} onChange={v=>saveCalibration({panCenter:v})}/>
             <Slider label="Centro TILT" max={65535} value={calibration[fixtureId]?.tiltCenter ?? 32768} onChange={v=>saveCalibration({tiltCenter:v})}/>
             <button className="button button-muted" onClick={()=>updatePosition(32768,32768)}>Ir al centro calibrado</button>
-            <p className="eyebrow">MOTION ENGINE PRO · 40 HZ</p>
+            <p className="eyebrow">MOTION ENGINE PRO · {status?.fps ?? 40} HZ</p>
             <label className="field-label" htmlFor="motion-mode">MOTION MODE</label>
             <select id="motion-mode" value={motion?.mode || "smooth"} onChange={(event) => configureMotion({ mode: event.target.value })}>
               <option value="direct">DIRECT · baja latencia</option>
@@ -546,6 +583,20 @@ export default function Home() {
           </div>
         </div>
         <p className="helper-text">Estado: {effectState?.active ? `RUNNING · ${effectState.effect?.kind}` : "STOPPED"}. Joystick manual, Blackout y Disable Output detienen la automatización. El efecto no abre el haz.</p>
+      </section>
+      <section className="panel effects-panel">
+        <div className="panel-heading"><div><p className="eyebrow">PRESETS · LOCAL</p><h2>Biblioteca de efectos</h2></div></div>
+        <div className="effects-controls">
+          <label className="control">Nombre<input maxLength={80} value={presetName} onChange={e=>setPresetName(e.target.value)} /></label>
+          <button className="button button-primary" onClick={savePreset}>Guardar configuración</button>
+          <label className="control">Efectos guardados<select value={presetId} onChange={e=>setPresetId(e.target.value)}>
+            <option value="">Seleccionar efecto</option>
+            {presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
+          <button className="button button-muted" disabled={!presetId} onClick={loadPreset}>Cargar configuración</button>
+          <button className="button button-muted" disabled={!presetId} onClick={deletePreset}>Eliminar</button>
+        </div>
+        <p className="helper-text">Guardado en este navegador. Cargar no inicia movimiento ni transmite DMX.</p>
       </section>
       <section className="panel monitor-panel">
         <div className="panel-heading monitor-heading">
