@@ -3,7 +3,7 @@ import unittest
 import time
 from math import isfinite
 
-from app.effects_engine import EffectConfig, EffectRunner
+from app.effects_engine import EffectConfig, EffectRunner, KINDS
 from app.sacn_service import OutputServiceError, SacnOutput, SacnSettings
 
 
@@ -48,6 +48,24 @@ class EffectMathTests(unittest.TestCase):
             self.assertEqual(points[0], points[-1])
             self.assertGreater(len(set(points)), 20)
 
+    def test_all_patterns_repeat_and_stay_in_range(self):
+        for kind in KINDS:
+            config = EffectConfig(kind, 32768, 32768, 32767, 32767, 20)
+            points = [config.point(i / 40) for i in range(801)]
+            self.assertEqual(points[0], points[-1])
+            self.assertTrue(all(0 <= p <= 65535 and 0 <= t <= 65535 for p,t in points))
+            self.assertGreater(len(set(points)), 20)
+
+    def test_shared_clock_and_mirror(self):
+        a, b = EffectRunner(), EffectRunner()
+        a.start(EffectConfig("circle", 32768, 32768), 10)
+        b.start(EffectConfig("circle", 32768, 32768, invert_pan=True), 10)
+        for now in (11, 12, 13):
+            p, t = a.next_point(now)
+            q, u = b.next_point(now)
+            self.assertEqual(p + q, 65536)
+            self.assertEqual(t, u)
+
     def test_sweep_tilt_remains_centered(self):
         config = EffectConfig("sweep", 30000, 31000, 1000, 1200, 4)
         self.assertTrue(all(config.point(i / 20)[1] == 31000 for i in range(80)))
@@ -61,7 +79,7 @@ class EffectMathTests(unittest.TestCase):
 
     def test_invalid_parameters_are_rejected(self):
         for kwargs in (
-            {"kind": "lamp"}, {"radius_pan": -1}, {"radius_tilt": 9000},
+            {"kind": "lamp"}, {"radius_pan": -1}, {"radius_tilt": 32768},
             {"period_seconds": 0}, {"period_seconds": float("nan")},
             {"center_pan": 70000}, {"radius_pan": True},
         ):
