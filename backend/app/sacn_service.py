@@ -272,7 +272,7 @@ class SacnOutput:
             self._music = {"token": token, "fixtures": fixtures, "deadline": time.monotonic()+1.5, "phase": 0}
             return {"token": token}
 
-    def music_beat(self, token, amplitude, mirror):
+    def music_beat(self, token, amplitude, mirror, amplitude_tilt=None):
         with self._lock:
             m = self._music
             if not m or m["token"] != token or time.monotonic()>m["deadline"] or not self._enabled or self._disabling:
@@ -283,7 +283,7 @@ class SacnOutput:
                 m["phase"] += math.pi/2
                 for i,item in enumerate(m["fixtures"]):
                     pan = item["center_pan"] + math.sin(m["phase"])*amplitude*(-1 if bool(item["invert_pan"]) != bool(mirror and i%2) else 1)
-                    tilt = item["center_tilt"] + math.cos(m["phase"])*amplitude*.6*(-1 if item["invert_tilt"] else 1)
+                    tilt = item["center_tilt"] + math.cos(m["phase"])*(amplitude_tilt if amplitude_tilt is not None else amplitude*.6)*(-1 if item["invert_tilt"] else 1)
                     self._motions[item["fixture_id"]].target(round(max(0,min(65535,pan))),round(max(0,min(65535,tilt))))
             return {"active": True}
 
