@@ -18,6 +18,9 @@ class EffectConfig:
     radius_pan: int = 4000
     radius_tilt: int = 2500
     period_seconds: float = 8.0
+    invert_pan: bool = False
+    invert_tilt: bool = False
+    phase_degrees: float = 0.0
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -38,7 +41,7 @@ class EffectConfig:
         """Calculate within the configured DMX window, continuously in phase."""
         if not math.isfinite(elapsed):
             raise ValueError("elapsed must be finite")
-        theta = 2 * math.pi * max(0.0, elapsed) / self.period_seconds
+        theta = 2 * math.pi * max(0.0, elapsed) / self.period_seconds + math.radians(self.phase_degrees)
         if self.kind in {"circle", "ellipse"}:
             x, y = math.sin(theta), math.cos(theta)
         elif self.kind == "figure8":
@@ -47,8 +50,8 @@ class EffectConfig:
             x = -math.cos(theta)
             y = 0.0
         return (
-            clamp16(self.center_pan + self.radius_pan * x),
-            clamp16(self.center_tilt + self.radius_tilt * y),
+            clamp16(self.center_pan + self.radius_pan * x * (-1 if self.invert_pan else 1)),
+            clamp16(self.center_tilt + self.radius_tilt * y * (-1 if self.invert_tilt else 1)),
         )
 
     def as_dict(self) -> dict:
@@ -73,9 +76,9 @@ class EffectRunner:
     def active(self) -> bool:
         return self.config is not None
 
-    def start(self, config: EffectConfig) -> None:
+    def start(self, config: EffectConfig, started_at: float | None = None) -> None:
         self.config = config
-        self.started_at = self.clock()
+        self.started_at = self.clock() if started_at is None else started_at
         self._last_point = None
 
     def stop(self) -> None:
