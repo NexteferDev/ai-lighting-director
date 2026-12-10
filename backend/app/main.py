@@ -16,6 +16,7 @@ from .api_models import (
     PositionUpdateRequest,
     MotionSettingsRequest,
     EffectStartRequest,
+    GroupEffectRequest,
     PreviewRequest,
 )
 from .sacn_service import OutputServiceError, SacnOutput, SacnSettings
@@ -53,7 +54,7 @@ async def lifespan(_: FastAPI):
         await asyncio.to_thread(output.close)
 
 
-app = FastAPI(title="AI Lighting Director API", version="0.4.0-dev", lifespan=lifespan)
+app = FastAPI(title="AI Lighting Director API", version="0.3.0-dev", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -201,3 +202,13 @@ def start_effect(fixture_id: str, request: EffectStartRequest) -> dict[str, Any]
 @app.post("/api/fixtures/{fixture_id}/effect/stop")
 def stop_effect(fixture_id: str) -> dict[str, Any]:
     return invoke(output.stop_effect, fixture_id)
+
+
+@app.post("/api/effects/group/start")
+def start_group_effect(request: GroupEffectRequest):
+    return invoke(output.start_group_effect, **request.model_dump())
+
+
+@app.post("/api/effects/group/stop")
+def stop_group_effect():
+    return invoke(output.stop_group_effect)
