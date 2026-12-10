@@ -522,6 +522,11 @@ export default function Home() {
               <option value="ellipse">Elipse</option>
               <option value="figure8">Figura de ocho</option>
               <option value="sweep">Barrido horizontal</option>
+              <option value="vertical">Barrido vertical</option>
+              <option value="diagonal">Diagonal</option>
+              <option value="wave">Onda</option>
+              <option value="square">Cuadrado suave</option>
+              <option value="spiral">Espiral continua</option>
             </select>
           </label>
           <Slider label="Radio Pan (DMX 16 bit)" value={effectPan} max={8192} onChange={setEffectPan} />
