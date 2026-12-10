@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/motion-engine
+      - v0.3-hunter-calibration
   pull_request:
     branches:
       - develop
