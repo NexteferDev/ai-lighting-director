@@ -6,14 +6,14 @@ import SceneEditor from "./SceneEditor";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
 const channelLabels = [
-  [1, "Color wheel"],
-  [4, "Gobo wheel"],
-  [5, "Prisms"],
-  [6, "Linear prism rotation"],
-  [7, "Circular prism rotation"],
+  [1, "Color"],
+  [4, "Figuras (gobos)"],
+  [5, "Prismas"],
+  [6, "Rotación lineal"],
+  [7, "Rotación circular"],
   [8, "Frost"],
   [9, "Focus"],
-  [14, "Pan/tilt speed"],
+  [14, "Velocidad de movimiento"],
 ];
 
 async function request(path, options) {
@@ -81,6 +81,7 @@ function Joystick({ pan, tilt, onChange }) {
 }
 
 export default function Home() {
+  const [tab,setTab] = useState("live");
   const [fixtures, setFixtures] = useState([]);
   const [fixtureId, setFixtureId] = useState("hunter-01");
   const [group, setGroup] = useState(false);
@@ -230,7 +231,7 @@ export default function Home() {
         const next = await request(`/api/fixtures/${fixtureId}/effect`);
         if (mounted) setEffectState(next);
       } catch (reason) {
-        if (mounted) setError(`Effects Engine: ${reason.message}`);
+        if (mounted) setError(`Movimientos automáticos: ${reason.message}`);
       }
     };
     update();
@@ -410,21 +411,21 @@ export default function Home() {
   const hardwareConfirmed = Boolean(status?.physical_hardware_confirmed);
 
   return (
-    <main className="console">
+    <main className="console redesigned">
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">AL</div>
-          <div><strong>AI LIGHTING DIRECTOR</strong><small>MANUAL CONTROL · sACN E1.31</small></div>
+          <div><strong>AI LIGHTING DIRECTOR</strong><small>ESTUDIO DE ILUMINACIÓN</small></div>
         </div>
         <div className="status-group">
           <span className={`status-pill ${status ? "online" : "offline"}`}>
-            <i /> {status ? "API ONLINE" : "API OFFLINE"}
+            <i /> {status ? "Conectado" : "Sin conexión"}
           </span>
           <span className={`status-pill ${status?.sender_started ? "online" : "offline"}`}>
-            <i /> {status?.sender_started ? "SENDER READY" : "SENDER STOPPED"}
+            <i /> {status?.sender_started ? "Emisor listo" : "Emisor detenido"}
           </span>
           <span className={`status-pill ${outputEnabled ? "armed" : ""}`}>
-            <i /> OUTPUT {outputEnabled ? "ENABLED" : "DISABLED"}
+            <i /> Salida {outputEnabled ? "activa" : "inactiva"}
           </span>
         </div>
       </header>
@@ -432,30 +433,31 @@ export default function Home() {
       <section className="page-heading">
         <div>
           <p className="eyebrow">CONTROL ROOM <span>/</span> MANUAL CONSOLE</p>
-          <h1>Fixture control</h1>
-          <p className="subtitle">Control en tiempo real para patches DMX verificados.</p>
+          <h1>{{live:"Control en vivo",motion:"Movimientos",scenes:"Escenas",shows:"Espectáculos",music:"Música",settings:"Configuración"}[tab]}</h1>
+          <p className="subtitle">Selecciona tus luces y utiliza las herramientas de cada apartado.</p>
         </div>
         <div className="output-actions">
           <button className="button button-blackout" onClick={() => postOutputAction("blackout")} disabled={!outputEnabled || busy}>
-            BLACKOUT
+            APAGAR HAZ · BLACKOUT
           </button>
           {outputEnabled ? (
             <button className="button button-muted" onClick={() => postOutputAction("disable")} disabled={busy}>
-              DISABLE OUTPUT
+              Desactivar salida
             </button>
           ) : (
             <button className="button button-primary" onClick={enableOutput} disabled={!status?.sender_started || busy}>
-              ENABLE OUTPUT
+              Activar luces
             </button>
           )}
         </div>
       </section>
 
+      <nav className="studio-nav" aria-label="Módulos">{[["live","Control en vivo"],["motion","Movimientos"],["scenes","Escenas"],["shows","Espectáculos"],["music","Música"],["settings","Configuración"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} onClick={()=>setTab(id)}>{label}</button>)}</nav>
       {error && <div className="alert" role="status">{error}</div>}
 
-      <section className="patch-bar panel">
+      <section className="patch-bar panel" hidden={tab==="music"}>
         <label>
-          <span className="field-label">FIXTURE</span>
+          <span className="field-label">Luminaria</span>
           <select value={fixtureId} onChange={(event) => setFixtureId(event.target.value)}>
             {fixtures.length === 0 && <option value="">No verified fixtures</option>}
             {fixtures.map((fixture) => (
@@ -464,7 +466,7 @@ export default function Home() {
           </select>
         </label>
         <div className="patch-detail"><span className="field-label">UNIVERSE</span><strong>{selected?.universe ?? universe}</strong></div>
-        <div className="patch-detail"><span className="field-label">START ADDRESS</span><strong>{selected?.start_address ?? "—"}</strong></div>
+        <div className="patch-detail"><span className="field-label">Dirección</span><strong>{selected?.start_address ?? "—"}</strong></div>
         <div className="patch-detail"><span className="field-label">MODE</span><strong>16 CH</strong></div>
         <div className="patch-detail patch-status"><span className="field-label">PATCH</span><strong><i /> VERIFIED</strong></div>
         <label className="universe-picker">
@@ -476,18 +478,18 @@ export default function Home() {
           </select>
         </label>
       </section>
-
-      <section className="control-grid">
+      <label className="group-switch" hidden={tab==="music"}><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)}/> Controlar todas las Hunter</label>
+      <section className="control-grid" hidden={tab!=="live" && tab!=="settings"}>
         <article className="panel position-panel">
-          <div className="panel-heading"><div><p className="eyebrow">MOVEMENT</p><h2>Pan / Tilt</h2></div><span className="channel-tag">CH 10–13 · 16 BIT</span></div>
-          <Joystick pan={values?.pan ?? 32768} tilt={values?.tilt ?? 32768} onChange={updatePosition} />
+          <div className="panel-heading"><div><p className="eyebrow">MOVEMENT</p><h2>Dirección del haz</h2></div><span className="channel-tag">CH 10–13 · 16 BIT</span></div>
+          <div hidden={tab!=="live"}><Joystick pan={values?.pan ?? 32768} tilt={values?.tilt ?? 32768} onChange={updatePosition} />
           <div className="position-sliders">
             <Slider label="Pan 16-bit" value={values?.pan} max={65535} onChange={(pan) => updatePosition(pan, values?.tilt ?? 32768)} />
             <Slider label="Tilt 16-bit" value={values?.tilt} max={65535} onChange={(tilt) => updatePosition(values?.pan ?? 32768, tilt)} />
           </div>
-          <section className="motion-settings">
-            <p className="eyebrow">GROUP & CALIBRATION</p>
-            <label><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)} /> Controlar todas las Hunter</label>
+          </div><section className="motion-settings" hidden={tab!=="settings"}>
+            <p className="eyebrow">Calibración</p>
+            
             <p className="helper-text">Calibración de la luminaria seleccionada; guardada en este navegador.</p>
             <label><input type="checkbox" checked={!!calibration[fixtureId]?.panInvert} onChange={e=>saveCalibration({panInvert:e.target.checked})}/> Invertir PAN</label>
             <label><input type="checkbox" checked={!!calibration[fixtureId]?.tiltInvert} onChange={e=>saveCalibration({tiltInvert:e.target.checked})}/> Invertir TILT</label>
@@ -495,7 +497,7 @@ export default function Home() {
             <Slider label="Centro TILT" max={65535} value={calibration[fixtureId]?.tiltCenter ?? 32768} onChange={v=>saveCalibration({tiltCenter:v})}/>
             <button className="button button-muted" onClick={()=>updatePosition(32768,32768)}>Ir al centro calibrado</button>
             <p className="eyebrow">MOTION ENGINE PRO · {status?.fps ?? 40} HZ</p>
-            <label className="field-label" htmlFor="motion-mode">MOTION MODE</label>
+            <label className="field-label" htmlFor="motion-mode">Modo de movimiento</label>
             <select id="motion-mode" value={motion?.mode || "smooth"} onChange={(event) => configureMotion({ mode: event.target.value })}>
               <option value="direct">DIRECT · baja latencia</option>
               <option value="smooth">SMOOTH · fluido</option>
@@ -523,22 +525,22 @@ export default function Home() {
           </section>
         </article>
 
-        <article className="panel intensity-panel">
-          <div className="panel-heading"><div><p className="eyebrow">INTENSITY</p><h2>Dimmer & shutter</h2></div><span className="channel-tag">CH 2–3</span></div>
+        <article className="panel intensity-panel" hidden={tab!=="live"}>
+          <div className="panel-heading"><div><p className="eyebrow">INTENSITY</p><h2>Intensidad y haz</h2></div><span className="channel-tag">CH 2–3</span></div>
           <Slider label="Dimmer" value={channelValue(3)} onChange={(value) => queueChannels({ 3: value })} />
           <div className="shutter-row">
             <span className="control-title">Shutter</span>
             <div className="segmented">
-              <button className={channelValue(2) === 0 ? "selected" : ""} onClick={() => queueChannels({ 2: 0 })}>CLOSED</button>
-              <button className={channelValue(2) !== 0 ? "selected open" : ""} onClick={() => queueChannels({ 2: 105 })}>OPEN</button>
+              <button className={channelValue(2) === 0 ? "selected" : ""} onClick={() => queueChannels({ 2: 0 })}>Cerrar haz</button>
+              <button className={channelValue(2) !== 0 ? "selected open" : ""} onClick={() => queueChannels({ 2: 105 })}>Abrir haz</button>
             </div>
             <small>Open = DMX 105 · Closed = DMX 0</small>
           </div>
           <div className="safety-note"><span>!</span> Output starts shutter-closed with dimmer at zero.</div>
         </article>
 
-        <article className="panel attributes-panel">
-          <div className="panel-heading"><div><p className="eyebrow">FIXTURE ATTRIBUTES</p><h2>Raw DMX controls</h2></div><span className="channel-tag">0—255</span></div>
+        <article className="panel attributes-panel" hidden={tab!=="live"}>
+          <div className="panel-heading"><div><p className="eyebrow">Luminaria ATTRIBUTES</p><h2>Color y efectos ópticos</h2></div><span className="channel-tag">0—255</span></div>
           <div className="attribute-grid">
             {channelLabels.map(([channel, label]) => (
               <Slider key={channel} label={`${label} · CH ${channel}`} value={channelValue(channel)} onChange={(value) => queueChannels({ [channel]: value })} />
@@ -548,9 +550,9 @@ export default function Home() {
         </article>
       </section>
 
-      <section className="panel effects-panel">
+      <section className="panel effects-panel" hidden={tab!=="motion"}>
         <div className="panel-heading">
-          <div><p className="eyebrow">AUTOMATION · v0.3.0 DEV</p><h2>Effects Engine</h2></div>
+          <div><p className="eyebrow">AUTOMATION · v0.3.0 DEV</p><h2>Movimientos automáticos</h2></div>
           <span className="channel-tag">PAN / TILT ONLY</span>
         </div>
         <div className="effects-controls">
@@ -577,16 +579,16 @@ export default function Home() {
           <Slider label="Desfase entre Hunter (grados)" max={360} value={effectPhase} onChange={setEffectPhase}/>
           <div className="effects-buttons">
             <button className="button button-primary" onClick={() => runEffect("start")} disabled={!outputEnabled || effectBusy || busy}>
-              START EFFECT
+              Iniciar movimiento
             </button>
             <button className="button button-muted" onClick={() => runEffect("stop")} disabled={effectBusy}>
-              STOP EFFECT
+              Detener movimiento
             </button>
           </div>
         </div>
         <p className="helper-text">Estado: {effectState?.active ? `RUNNING · ${effectState.effect?.kind}` : "STOPPED"}. Joystick manual, Blackout y Disable Output detienen la automatización. El efecto no abre el haz.</p>
       </section>
-      <section className="panel effects-panel">
+      <section className="panel effects-panel" hidden={tab!=="motion"}>
         <div className="panel-heading"><div><p className="eyebrow">PRESETS · LOCAL</p><h2>Biblioteca de efectos</h2></div></div>
         <div className="effects-controls">
           <label className="control">Nombre<input maxLength={80} value={presetName} onChange={e=>setPresetName(e.target.value)} /></label>
@@ -600,8 +602,9 @@ export default function Home() {
         </div>
         <p className="helper-text">Guardado en este navegador. Cargar no inicia movimiento ni transmite DMX.</p>
       </section>
-      <SceneEditor fixtures={fixtures} fixtureId={fixtureId} group={group} request={request} />
-      <section className="panel monitor-panel">
+      <div hidden={tab!=="scenes"&&tab!=="shows"}><SceneEditor fixtures={fixtures} fixtureId={fixtureId} group={group} request={request} view={tab}/></div>
+      {tab==="music"&&<section className="panel"><h2>Sincronización musical</h2><p>Disponible en una versión futura. No captura audio todavía.</p></section>}
+      <section className="panel monitor-panel" hidden={tab!=="settings"}>
         <div className="panel-heading monitor-heading">
           <div><p className="eyebrow">LIVE DATA</p><h2>512-channel DMX monitor</h2></div>
           <div className="monitor-meta"><span>UNIVERSE {universe}</span><span>512 SLOTS</span><span>{status?.fps ?? 40} FPS</span></div>
@@ -618,7 +621,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="bottom-grid">
+      <section className="bottom-grid" hidden={tab!=="settings"}>
         <article className="panel transmission-panel">
           <div className="panel-heading"><div><p className="eyebrow">TRANSMISSION</p><h2>Engine status</h2></div></div>
           <dl className="metrics">
