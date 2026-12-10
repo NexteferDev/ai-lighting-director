@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import SceneEditor from "./SceneEditor";
 import MusicStudio from "./MusicStudio";
+import AIStudio from "./AIStudio";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
 const channelLabels = [
@@ -413,7 +414,7 @@ export default function Home() {
 
   return (
     <main className="console redesigned pro-studio">
-      <aside className="pro-sidebar"><div className="pro-logo"><span>AL</span><div><strong>LIGHTING</strong><small>DIRECTOR / PRO</small></div></div><nav className="studio-nav" aria-label="Módulos">{[["live","Control en vivo"],["motion","Movimientos"],["scenes","Escenas"],["shows","Espectáculos"],["music","Música"],["settings","Configuración"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} onClick={()=>setTab(id)}><span className="nav-symbol" aria-hidden="true">{{live:"◉",motion:"↝",scenes:"▧",shows:"▷",music:"♫",settings:"⚙"}[id]}</span>{label}</button>)}</nav><div className="pro-sidebar-foot">SHOW DESIGNER<br/><small>0.4 · Desarrollo</small></div></aside>
+      <aside className="pro-sidebar"><div className="pro-logo"><span>AL</span><div><strong>LIGHTING</strong><small>DIRECTOR / PRO</small></div></div><nav className="studio-nav" aria-label="Módulos">{[["live","Control en vivo"],["motion","Movimientos"],["scenes","Escenas"],["shows","Espectáculos"],["music","Música"],["ai","AI Studio"],["settings","Configuración"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} onClick={()=>setTab(id)}><span className="nav-symbol" aria-hidden="true">{{live:"◉",motion:"↝",scenes:"▧",shows:"▷",music:"♫",ai:"✦",settings:"⚙"}[id]}</span>{label}</button>)}</nav><div className="pro-sidebar-foot">AI LIGHTING<br/><small>0.6 · Desarrollo</small></div></aside>
       <div className="pro-workspace">
       <header className="topbar">
         <div className="brand">
@@ -436,7 +437,7 @@ export default function Home() {
       <section className="page-heading">
         <div>
           <p className="eyebrow">ESTUDIO <span>/</span> ILUMINACIÓN</p>
-          <h1>{{live:"Control en vivo",motion:"Movimientos",scenes:"Escenas",shows:"Espectáculos",music:"Música",settings:"Configuración"}[tab]}</h1>
+          <h1>{{live:"Control en vivo",motion:"Movimientos",scenes:"Escenas",shows:"Espectáculos",music:"Música",ai:"AI Studio",settings:"Configuración"}[tab]}</h1>
           <p className="subtitle">Selecciona tus luces y utiliza las herramientas de cada apartado.</p>
         </div>
         <div className="output-actions">
@@ -458,7 +459,7 @@ export default function Home() {
       
       {error && <div className="alert" role="status">{error}</div>}
 
-      <section className="patch-bar panel" hidden={tab==="music"}>
+      <section className="patch-bar panel" hidden={tab==="music"||tab==="ai"}>
         <label>
           <span className="field-label">Luminaria</span>
           <select value={fixtureId} onChange={(event) => setFixtureId(event.target.value)}>
@@ -481,7 +482,7 @@ export default function Home() {
           </select>
         </label>
       </section>
-      <label className="group-switch" hidden={tab==="music"}><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)}/> Controlar todas las Hunter</label>
+      <label className="group-switch" hidden={tab==="music"||tab==="ai"}><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)}/> Controlar todas las Hunter</label>
       <section className="control-grid" hidden={tab!=="live" && tab!=="settings"}>
         <article className="panel position-panel">
           <div className="panel-heading"><div><p className="eyebrow">MOVEMENT</p><h2>Dirección del haz</h2></div><span className="channel-tag">CH 10–13 · 16 BIT</span></div>
@@ -606,6 +607,7 @@ export default function Home() {
         <p className="helper-text">Guardado en este navegador. Cargar no inicia movimiento ni transmite DMX.</p>
       </section>
       <div hidden={tab!=="scenes"&&tab!=="shows"}><SceneEditor fixtures={fixtures} fixtureId={fixtureId} group={group} request={request} view={tab}/></div>
+      {tab==="ai"&&<AIStudio/>}
       {tab==="music"&&<MusicStudio request={request} fixtures={fixtures} calibration={calibration} outputEnabled={outputEnabled}/>}
       <section className="panel monitor-panel" hidden={tab!=="settings"}>
         <div className="panel-heading monitor-heading">
