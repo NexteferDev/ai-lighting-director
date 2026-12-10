@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 import TimelineEditor from "./TimelineEditor";
 
 const labels = ["Color","Shutter","Dimmer","Gobo","Prismas","Rotación lineal","Rotación circular","Frost","Focus","PAN alto","PAN bajo","TILT alto","TILT bajo","Velocidad PT"];
-export default function SceneEditor({fixtures,fixtureId,group,request}) {
+export default function SceneEditor({fixtures,fixtureId,group,request,view}) {
   const [scenes,setScenes]=useState([]);
   const [draft,setDraft]=useState(null);
   const [message,setMessage]=useState("");
@@ -31,7 +31,7 @@ export default function SceneEditor({fixtures,fixtureId,group,request}) {
   const persist=next=>{try{localStorage.setItem("ald-scenes-v1",JSON.stringify(next));setScenes(next);setMessage("Biblioteca actualizada");}catch{setMessage("No se pudo guardar");}};
   const change=(id,ch,value)=>setDraft(d=>({...d,fixtures:{...d.fixtures,[id]:{...d.fixtures[id],[ch]:value}}}));
   const position=(id,hi,value)=>setDraft(d=>({...d,fixtures:{...d.fixtures,[id]:{...d.fixtures[id],[hi]:value>>8,[hi+1]:value&255}}}));
-  return <><section className="panel effects-panel">
+  return <><section className="panel effects-panel" hidden={view!=="scenes"}>
     <div className="panel-heading"><div><p className="eyebrow">SHOW DESIGNER · OFFLINE EDITOR</p><h2>Editor de escenas</h2></div></div>
     <button className="button button-primary" disabled={busy} onClick={capture}>Capturar escena {group?"grupal":"individual"}</button>
     <p className="helper-text">Capturar, editar y guardar no transmite DMX. Los valores son físicos DMX comandados, sin aplicar nuevamente la calibración.</p>
@@ -49,5 +49,5 @@ export default function SceneEditor({fixtures,fixtureId,group,request}) {
     <h3>Escenas guardadas</h3>
     {scenes.map(s=><div className="effects-buttons" key={s.id}><span>{s.name}</span><button className="button button-muted" onClick={()=>setDraft(s)}>Editar</button><button className="button button-muted" onClick={()=>{if(window.confirm("¿Eliminar escena?")){persist(scenes.filter(x=>x.id!==s.id));if(draft?.id===s.id)setDraft(null);}}}>Eliminar</button></div>)}
     <p role="status">{message}</p>
-  </section><TimelineEditor scenes={scenes}/></>;
+  </section><div hidden={view!=="shows"}><TimelineEditor scenes={scenes}/></div></>;
 }
