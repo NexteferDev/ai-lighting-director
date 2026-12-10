@@ -607,7 +607,7 @@ export default function Home() {
         <p className="helper-text">Guardado en este navegador. Cargar no inicia movimiento ni transmite DMX.</p>
       </section>
       <div hidden={tab!=="scenes"&&tab!=="shows"}><SceneEditor fixtures={fixtures} fixtureId={fixtureId} group={group} request={request} view={tab}/></div>
-      {tab==="ai"&&<AIStudio/>}
+      {tab==="ai"&&<AIStudio fixtures={fixtures} calibration={calibration} onPrepare={p=>{setEffectKind(p.kind);setEffectPan(p.pan);setEffectTilt(p.tilt);setEffectPeriod(p.period);setEffectMirror(p.mirror);setEffectPhase(0);setGroup(true);setTab("motion");}}/>}
       {tab==="music"&&<MusicStudio request={request} fixtures={fixtures} calibration={calibration} outputEnabled={outputEnabled}/>}
       <section className="panel monitor-panel" hidden={tab!=="settings"}>
         <div className="panel-heading monitor-heading">
