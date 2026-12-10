@@ -606,7 +606,7 @@ export default function Home() {
         <p className="helper-text">Guardado en este navegador. Cargar no inicia movimiento ni transmite DMX.</p>
       </section>
       <div hidden={tab!=="scenes"&&tab!=="shows"}><SceneEditor fixtures={fixtures} fixtureId={fixtureId} group={group} request={request} view={tab}/></div>
-      {tab==="music"&&<MusicStudio/>}
+      {tab==="music"&&<MusicStudio request={request} fixtures={fixtures} calibration={calibration} outputEnabled={outputEnabled}/>}
       <section className="panel monitor-panel" hidden={tab!=="settings"}>
         <div className="panel-heading monitor-heading">
           <div><p className="eyebrow">LIVE DATA</p><h2>512-channel DMX monitor</h2></div>
